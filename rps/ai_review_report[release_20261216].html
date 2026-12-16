@@ -1,0 +1,2686 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Code Review Report</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      /* 重新设计（用户反馈"前端样式不好看"）：底色/正文/次要文字/边框/标题
+         此前全部带一层绿色调（跟 --accent 撞在一起，显得到处都是同一种绿），
+         改成中性板岩灰基调 + 一个teal 强调色，层次更清楚，也更耐看。 */
+      --bg: #f3f4f7;
+      --card: #ffffff;
+      --text: #1c2333;
+      --muted: #667085;
+      --border: #e3e6ec;
+      --heading: #0f1420;
+      --accent: #0f766e;
+      --accent-dark: #0b5850;
+      --accent-soft: #e6f4f2;
+
+      --critical-bg: #fdeceb;
+      --critical-text: #b3261e;
+      --critical-border: #f3b7b2;
+      --critical-strong: #d1291f;
+
+      --major-bg: #fdf1e3;
+      --major-text: #a85311;
+      --major-border: #f4d19d;
+      --major-strong: #d5720f;
+
+      --minor-bg: #fdf7e0;
+      --minor-text: #8a6208;
+      --minor-border: #f1e096;
+      --minor-strong: #a37d0a;
+
+      --info-bg: #eaf1fd;
+      --info-text: #23509c;
+      --info-border: #c0d6f6;
+      --info-strong: #2f66c9;
+
+      --safe-bg: #e8f6ee;
+      --safe-text: #1a7a4c;
+      --safe-border: #aee3c4;
+
+      --chip-bg: #eef0f5;
+      --code-bg: #10182b;
+      --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
+      --shadow: 0 8px 24px rgba(16, 24, 40, 0.08);
+      --shadow-lg: 0 20px 44px rgba(16, 24, 40, 0.14);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page {
+      max-width: 1180px;
+      margin: 28px auto 48px;
+      padding: 0 20px;
+    }
+
+    /* 重新设计：原来是一大片高饱和绿色渐变斜切块，视觉上很"闹"；
+       改成深板岩底色 + 顶部一条细 teal 强调线，克制一些，也更像专业
+       研发工具的报告头，而不是营销落地页banner。 */
+    .hero {
+      position: relative;
+      background: linear-gradient(165deg, #0b1220 0%, #121a2c 55%, #0e2422 100%);
+      color: #f4f7fb;
+      border-radius: 18px;
+      padding: 26px 28px 24px;
+      box-shadow: var(--shadow-lg);
+      margin-bottom: 18px;
+      overflow: hidden;
+    }
+
+    .hero::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 3px;
+      background: linear-gradient(90deg, #14b8a6, #22d3ee 45%, #14b8a6 100%);
+    }
+
+    .hero::after {
+      content: "";
+      position: absolute;
+      right: -60px;
+      top: -60px;
+      width: 220px;
+      height: 220px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(20, 184, 166, 0.22), transparent 70%);
+      pointer-events: none;
+    }
+
+    .hero h1 {
+      margin: 0 0 10px;
+      font-size: 24px;
+      font-weight: 700;
+      line-height: 1.25;
+      letter-spacing: 0.1px;
+    }
+
+    .hero-meta {
+      margin: 0;
+      font-size: 13.5px;
+      color: #aab4c8;
+      letter-spacing: 0.01em;
+    }
+
+    .summary {
+      background: var(--card);
+      padding: 16px 18px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      margin-bottom: 20px;
+    }
+
+    .summary h2,
+    .section-title {
+      margin: 0 0 12px;
+      font-size: 18px;
+      color: var(--heading);
+    }
+
+    .subsection-title {
+      margin-top: 28px;
+    }
+
+    .api-permission-block code {
+      font-size: 12px;
+      word-break: break-all;
+    }
+
+    .api-surface-sub {
+      margin: 18px 0 8px;
+      font-size: 16px;
+      color: var(--heading);
+    }
+
+    .inferred-hint {
+      margin: 0 0 12px;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    /* 总体结论正文区 */
+    .summary-body {
+      margin: 0 0 16px;
+      font-size: 14px;
+      color: var(--text);
+      line-height: 1.75;
+    }
+
+    .summary-body p {
+      margin: 0 0 10px;
+    }
+
+    .summary-body p:last-child {
+      margin-bottom: 0;
+    }
+
+    .summary-body ol,
+    .summary-body ul {
+      margin: 4px 0 12px;
+      padding-left: 22px;
+    }
+
+    .summary-body ol li,
+    .summary-body ul li {
+      margin-bottom: 6px;
+      line-height: 1.65;
+    }
+
+    .summary-body .summary-section-title {
+      font-weight: 700;
+      color: var(--heading);
+      margin: 16px 0 6px;
+      font-size: 13px;
+      letter-spacing: 0.3px;
+      padding-left: 8px;
+      border-left: 3px solid var(--accent);
+    }
+
+    .summary-body .summary-section-title:first-child {
+      margin-top: 0;
+    }
+
+    .summary-body strong {
+      color: var(--heading);
+      font-weight: 700;
+    }
+
+    /* 严重级别筛选区 */
+    .filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 6px;
+    }
+
+    .filter-label {
+      font-size: 12px;
+      color: var(--muted);
+      margin-right: 2px;
+    }
+
+    .chips-impact-note {
+      width: 100%;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      min-height: 30px;
+      padding: 5px 13px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 700;
+      background: var(--chip-bg);
+      color: var(--heading);
+      border: 1px solid transparent;
+    }
+
+    .filter-chip {
+      cursor: pointer;
+      transition: transform 0.12s, box-shadow 0.12s, opacity 0.12s;
+      user-select: none;
+    }
+
+    .filter-chip:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 3px 8px rgba(0,0,0,0.12);
+    }
+
+    .filter-chip.active {
+      box-shadow: 0 0 0 2.5px currentColor;
+      transform: translateY(-1px);
+    }
+
+    .filter-chip.dimmed {
+      opacity: 0.4;
+    }
+
+    .critical { background: var(--critical-bg); color: var(--critical-text); border-color: var(--critical-border); }
+    .major { background: var(--major-bg); color: var(--major-text); border-color: var(--major-border); }
+    .minor { background: var(--minor-bg); color: var(--minor-text); border-color: var(--minor-border); }
+    .info { background: var(--info-bg); color: var(--info-text); border-color: var(--info-border); }
+
+    /* 筛选状态提示条 */
+    #filter-hint {
+      display: none;
+      margin: -10px 0 14px;
+      padding: 8px 14px;
+      background: var(--accent-soft);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    #filter-hint .clear-filter {
+      margin-left: 8px;
+      color: var(--accent);
+      cursor: pointer;
+      font-weight: 600;
+      text-decoration: underline;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* 工具栏：搜索 + 展开折叠 */
+    .findings-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+      padding: 12px 14px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: var(--shadow);
+    }
+
+    .findings-search {
+      flex: 1 1 220px;
+      min-width: 0;
+      padding: 10px 14px;
+      font: inherit;
+      font-size: 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #fff;
+      color: var(--text);
+    }
+
+    .findings-search:focus {
+      outline: none;
+      box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.35);
+      border-color: var(--accent);
+    }
+
+    .findings-toolbar-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .toolbar-btn {
+      font: inherit;
+      cursor: pointer;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--chip-bg);
+      color: var(--heading);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .toolbar-btn:hover {
+      background: #e3e6ec;
+    }
+
+    /* 文件 TOC */
+    .findings-toc {
+      margin-bottom: 16px;
+      padding: 10px 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: var(--shadow);
+    }
+
+    .toc-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 8px;
+      letter-spacing: 0.04em;
+    }
+
+    .toc-pill-wrap {
+      display: flex;
+      flex-wrap: nowrap;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .toc-pill {
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      text-decoration: none;
+      color: var(--heading);
+      background: var(--chip-bg);
+      border: 1px solid var(--border);
+      transition: transform 0.12s, box-shadow 0.12s;
+    }
+
+    .toc-pill:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+
+    .toc-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .toc-dot.sev-critical { background: var(--critical-text); }
+    .toc-dot.sev-major { background: var(--major-text); }
+    .toc-dot.sev-minor { background: var(--minor-text); }
+    .toc-dot.sev-info { background: var(--info-text); }
+
+    /* 总体结论：多分片 */
+    .summary-shards-wrap {
+      margin-bottom: 4px;
+    }
+
+    .summary-shard {
+      margin-bottom: 14px;
+      padding: 12px 14px;
+      background: #fafbfd;
+      border-radius: 10px;
+      border-left: 4px solid var(--accent);
+    }
+
+    .summary-shard:last-of-type {
+      margin-bottom: 10px;
+    }
+
+    .summary-more[hidden] {
+      display: none !important;
+    }
+
+    .summary-toggle {
+      display: inline-block;
+      margin-top: 4px;
+      font: inherit;
+      cursor: pointer;
+      padding: 8px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--accent);
+      background: #fff;
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .summary-toggle:hover {
+      background: #eef8f5;
+    }
+
+    .summary-body.summary-preformatted .summary-raw-details {
+      margin-top: 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0 12px 10px;
+      background: #fafbfc;
+    }
+
+    .summary-body.summary-preformatted .summary-raw-details summary {
+      cursor: pointer;
+      padding: 10px 0;
+      font-weight: 600;
+      color: var(--accent);
+      list-style: none;
+    }
+
+    .summary-body.summary-preformatted .summary-raw-details summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .summary-raw-pre {
+      margin: 0;
+      max-height: 420px;
+      overflow: auto;
+      font-size: 12px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* 按文件 findings：可折叠组 + 卡片 */
+    .findings-list-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    details.file-group.findings-file-group {
+      margin: 0;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .file-group-summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 14px;
+      padding: 14px 16px;
+      background: linear-gradient(180deg, #fafbfd 0%, #fff 100%);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .file-group-summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .file-group-title {
+      display: inline-flex;
+      align-items: flex-start;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 14px;
+      color: var(--heading);
+      flex: 1 1 200px;
+      min-width: 0;
+    }
+
+    .file-path-text {
+      word-break: break-all;
+      line-height: 1.45;
+    }
+
+    .sev-indicator {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      margin-top: 4px;
+    }
+
+    .sev-indicator.sev-critical { background: var(--critical-text); box-shadow: 0 0 0 2px var(--critical-bg); }
+    .sev-indicator.sev-major { background: var(--major-text); box-shadow: 0 0 0 2px var(--major-bg); }
+    .sev-indicator.sev-minor { background: var(--minor-text); box-shadow: 0 0 0 2px var(--minor-bg); }
+    .sev-indicator.sev-info { background: var(--info-text); box-shadow: 0 0 0 2px var(--info-bg); }
+
+    .file-group-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .stat-chip {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+    }
+
+    .stat-chip.stat-critical { background: var(--critical-bg); color: var(--critical-text); }
+    .stat-chip.stat-major { background: var(--major-bg); color: var(--major-text); }
+    .stat-chip.stat-minor { background: var(--minor-bg); color: var(--minor-text); }
+    .stat-chip.stat-info { background: var(--info-bg); color: var(--info-text); }
+
+    .file-group-count {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .file-group-body {
+      padding: 12px 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .finding-card {
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #fff;
+      padding: 15px 17px;
+      border-left-width: 4px;
+      border-left-style: solid;
+      box-shadow: var(--shadow-sm);
+      transition: box-shadow 0.15s;
+    }
+
+    .finding-card:hover { box-shadow: var(--shadow); }
+
+    .finding-card.severity-critical { border-left-color: var(--critical-strong); background: linear-gradient(90deg, var(--critical-bg) 0%, #fff 14px); }
+    .finding-card.severity-major { border-left-color: var(--major-strong); background: linear-gradient(90deg, var(--major-bg) 0%, #fff 14px); }
+    .finding-card.severity-minor { border-left-color: var(--minor-strong); background: linear-gradient(90deg, var(--minor-bg) 0%, #fff 14px); }
+    .finding-card.severity-info { border-left-color: var(--info-strong); background: linear-gradient(90deg, var(--info-bg) 0%, #fff 14px); }
+
+    .finding-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .sev-badge {
+      display: inline-flex;
+      align-items: center;
+      min-height: 26px;
+      padding: 4px 12px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    .sev-badge.critical { background: var(--critical-bg); color: var(--critical-text); border: 1px solid var(--critical-border); }
+    .sev-badge.major { background: var(--major-bg); color: var(--major-text); border: 1px solid var(--major-border); }
+    .sev-badge.minor { background: var(--minor-bg); color: var(--minor-text); border: 1px solid var(--minor-border); }
+    .sev-badge.info { background: var(--info-bg); color: var(--info-text); border: 1px solid var(--info-border); }
+
+    .finding-line {
+      font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      background: var(--chip-bg);
+      padding: 4px 8px;
+      border-radius: 6px;
+    }
+
+    .finding-cat {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--accent-dark);
+      background: var(--accent-soft);
+      padding: 3px 9px;
+      border-radius: 6px;
+    }
+
+    /* 需求对账三类（需求未实现/需求矛盾/需求外动作）用色块徽章而非纯文字，
+       跟严重级别徽章一样醒目——用户反馈普通文字分类容易在列表里被漏看，
+       尤其"需求未实现"现在总是 Critical。*/
+    .finding-cat-requirement {
+      background: var(--critical-bg);
+      color: var(--critical-text);
+      border: 1px solid var(--critical-border);
+      border-radius: 6px;
+      padding: 3px 10px;
+    }
+
+    /* ── 接口权限核对（附录） ── */
+    .ec-summary { cursor: pointer; font-weight: 600; padding: 8px 0; color: #2d3748; }
+    .ec-details > .ec-note { margin-top: 8px; }
+    .endpoint-coverage {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      box-shadow: var(--shadow);
+      margin-bottom: 20px;
+    }
+
+    .ec-note {
+      margin: 0 0 10px;
+      font-size: 13px;
+      line-height: 1.7;
+      color: var(--muted);
+    }
+
+    .ec-note-warn {
+      padding: 9px 12px;
+      border-radius: 8px;
+      background: var(--major-bg);
+      border-left: 4px solid var(--major-strong);
+      color: var(--major-text);
+    }
+
+    .ec-note-warn strong { color: var(--major-strong); }
+
+    .ec-table-wrap { overflow-x: auto; border-radius: 10px; border: 1px solid var(--border); }
+
+    .ec-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    .ec-table th {
+      text-align: left;
+      padding: 9px 12px;
+      background: #fafbfd;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      white-space: nowrap;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .ec-table td {
+      padding: 10px 12px;
+      border-top: 1px solid var(--border);
+      vertical-align: top;
+      line-height: 1.65;
+    }
+
+    .ec-table tbody tr:first-child td { border-top: none; }
+
+    .ec-table .ec-method,
+    .ec-table .ec-verdict { white-space: nowrap; }
+
+    .ec-table .ec-path code {
+      font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+      font-size: 12.5px;
+      word-break: break-all;
+    }
+
+    .ec-table .ec-reason { color: var(--muted); }
+
+    .ec-badge {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .ec-badge.ec-risk { background: var(--critical-bg); color: var(--critical-text); border: 1px solid var(--critical-border); }
+    .ec-badge.ec-pending { background: var(--major-bg); color: var(--major-text); border: 1px solid var(--major-border); }
+    .ec-badge.ec-safe { background: var(--safe-bg); color: var(--safe-text); border: 1px solid var(--safe-border); }
+
+    tr.ec-risk td { background: #fffbfa; }
+    tr.ec-pending td { background: #fffdf9; }
+
+    /* 分片没审成时的披露条：必须比正文更抢眼，否则读者会把
+       「报告里没写」误当成「这里没问题」 */
+    .shard-health-alert {
+      margin: 0 0 12px;
+      padding: 12px 15px;
+      border-radius: 10px;
+      background: var(--critical-bg);
+      border: 1px solid var(--critical-border);
+      border-left: 4px solid var(--critical-strong);
+      color: var(--critical-text);
+      font-size: 13.5px;
+      line-height: 1.7;
+    }
+
+    .shard-health-alert strong { color: var(--critical-strong); }
+
+    /* 轻档：只是少审了几个文件（提示词过长被精简），琥珀色且文件清单折叠，不抢总体结论 */
+    .shard-health-warn {
+      margin: 0 0 12px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: var(--major-bg);
+      border: 1px solid var(--major-border);
+      border-left: 4px solid var(--major-strong);
+      color: var(--major-text);
+      font-size: 13px;
+      line-height: 1.7;
+    }
+    .shard-health-warn strong { color: var(--major-strong); }
+    .shard-health-warn summary { cursor: pointer; margin-top: 4px; font-weight: 600; }
+    .shard-health-warn ul { margin: 6px 0 0; padding-left: 20px; }
+    .shard-health-warn li span { margin-right: 4px; border-bottom: 1px dotted var(--major-border); }
+
+    .finding-desc {
+      font-size: 14px;
+      line-height: 1.65;
+      color: var(--text);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* finding 卡片正文的四行结构（问题 / 后果 / 怎么改 / 怎么验）。
+       用户反馈（build 532）"文案挤在一团，难以阅读"：此前正文是一整段
+       `原因：…影响：…` 靠 white-space:pre-wrap 原样糊上去，修复建议和测试
+       场景又被折叠藏起来。改成左标签 + 右正文的两列网格，每行一个语义单元，
+       段落之间有明确留白，长句由 Python 侧按句末标点拆成多个 <p>。 */
+    .finding-body {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-size: 14px;
+      line-height: 1.7;
+      color: var(--text);
+    }
+
+    .fb-row {
+      display: grid;
+      grid-template-columns: 68px minmax(0, 1fr);
+      gap: 2px 14px;
+      padding: 10px 0;
+      border-top: 1px dashed var(--border);
+    }
+
+    .fb-row:first-child {
+      border-top: none;
+      padding-top: 2px;
+    }
+
+    /* 重新设计：标签从"一段带颜色的纯文字"改成小色块标签（跟 sev-badge/
+       finding-cat 同一套视觉语言），扫一眼列表就能靠色块分辨这行是"问题"
+       还是"怎么改"，比单靠文字颜色更容易一眼分辨。 */
+    .fb-label {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 800;
+      line-height: 1.6;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+      padding: 2px 8px;
+      border-radius: 6px;
+      margin-top: 1px;
+    }
+
+    .fb-problem .fb-label { color: var(--major-text); background: var(--major-bg); }
+    .fb-impact .fb-label { color: var(--critical-text); background: var(--critical-bg); }
+    .fb-fix .fb-label { color: var(--accent-dark); background: var(--accent-soft); }
+    .fb-test .fb-label { color: var(--info-text); background: var(--info-bg); }
+
+    .fb-text {
+      min-width: 0;
+      word-break: break-word;
+    }
+
+    .fb-text > p {
+      margin: 0 0 7px;
+    }
+
+    .fb-text > p:last-child {
+      margin-bottom: 0;
+    }
+
+    .fb-text .rt-list {
+      margin: 2px 0 6px;
+      padding-left: 20px;
+    }
+
+    .fb-text .rt-list li {
+      margin-bottom: 4px;
+    }
+
+    .fb-text .code-block {
+      margin: 8px 0 4px;
+      font-size: 12.5px;
+    }
+
+    .fb-text code {
+      background: var(--chip-bg);
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+      font-size: 12.5px;
+    }
+
+    /* 窄屏（Jenkins 里报告常挤在窗格里看）时标签落到正文上方，不再抢走
+       62px 宽度，避免正文被压成一列细条 */
+    @media (max-width: 720px) {
+      .fb-row {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 2px;
+      }
+    }
+
+    /* 证据代码块从固定 div 改成可折叠 details（默认展开）——一份报告里
+       十几张卡片各带 8-10 行代码，读者需要能收起来快速扫结论 */
+    details.finding-evidence > summary {
+      cursor: pointer;
+      list-style: none;
+    }
+
+    details.finding-evidence > summary::-webkit-details-marker {
+      display: none;
+    }
+
+    details.finding-evidence > summary::before {
+      content: "▾ ";
+      color: var(--muted);
+    }
+
+    details.finding-evidence:not([open]) > summary::before {
+      content: "▸ ";
+    }
+
+    /* 证据代码块（2026-07-19 补）：evidence_quote 的稳定展示位置，不再依赖
+       模型是否顺手把代码写进 description 里；纯 CSS + Python 正则高亮，
+       不引外部 JS 库，内网报告零外部依赖风险。 */
+    .finding-evidence {
+      margin-top: 10px;
+    }
+
+    .finding-evidence .detail-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .code-block {
+      margin: 0;
+      padding: 12px 15px;
+      background: var(--code-bg);
+      color: #e6edf3;
+      border-radius: 9px;
+      overflow-x: auto;
+      font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.6;
+    }
+
+    .code-block code {
+      white-space: pre;
+      /* 2026-09-02 用户反馈：安全/权限折叠卡里"怎么改"给的整段修复示意代码
+         （``` 代码围栏渲染出来也是 <pre class="code-block"><code>）看不清——
+         根因是 .fb-text code（第 833 行，给"问题/后果/怎么改/怎么验"正文里
+         `existsActive` 这类行内代码片段配的浅灰底色）跟这里选择器优先级/
+         特异性相同，同一个 <code> 标签只要落在 .fb-text 范围内就会被套上
+         浅灰底，而 .code-annotation/.code-keyword 这套语法高亮配色是给
+         .code-block 本来的深色底（--code-bg）设计的，叠在浅灰底上对比度
+         塌陷，几乎看不见字。显式声明透明背景覆盖掉那条通用规则，让
+         .code-block 自己的深色底透出来。 */
+      background: transparent;
+    }
+
+    .code-comment { color: #8b949e; font-style: italic; }
+    .code-string { color: #a5d6ff; }
+    .code-annotation { color: #d2a8ff; }
+    .code-keyword { color: #ff7b72; font-weight: 600; }
+    .code-number { color: #79c0ff; }
+
+    /* 带上下文的证据代码块（逐行渲染，问题行整行高亮）*/
+    .code-row {
+      display: block;
+      padding: 0 6px;
+      border-left: 3px solid transparent;
+    }
+
+    .code-row-target {
+      background: rgba(255, 123, 114, 0.16);
+      border-left-color: #ff7b72;
+    }
+
+    .code-ln {
+      display: inline-block;
+      min-width: 2.5em;
+      margin-right: 12px;
+      color: #6e7681;
+      text-align: right;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    .finding-details {
+      margin-top: 12px;
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      padding: 0;
+      background: #fafbfd;
+    }
+
+    .finding-details > summary {
+      cursor: pointer;
+      padding: 10px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--heading);
+      list-style: none;
+    }
+
+    .finding-details > summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .finding-details-body {
+      padding: 0 14px 14px;
+      border-top: 1px solid var(--border);
+    }
+
+    .detail-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      margin: 12px 0 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .finding-suggestion p,
+    .finding-test p {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.65;
+      color: var(--text);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .file-block {
+      margin: 14px 0 18px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      box-shadow: var(--shadow);
+    }
+
+    .file-block h3 {
+      margin: 0 0 10px;
+      font-size: 15px;
+      color: var(--heading);
+      word-break: break-all;
+    }
+
+    table {
+      border-collapse: separate;
+      border-spacing: 0;
+      width: 100%;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #fff;
+    }
+
+    th, td {
+      border-bottom: 1px solid var(--border);
+      padding: 10px;
+      vertical-align: top;
+      text-align: left;
+      font-size: 13px;
+    }
+
+    th {
+      position: sticky;
+      top: 0;
+      background: #fafbfd;
+      color: var(--heading);
+      font-weight: 700;
+      z-index: 1;
+    }
+
+    tbody tr:nth-child(even) { background: #fafbfd; }
+    tbody tr:last-child td { border-bottom: none; }
+
+    .empty {
+      padding: 18px;
+      border: 1px dashed var(--border);
+      border-radius: 14px;
+      color: var(--muted);
+      background: #fafbfd;
+    }
+
+    @media (max-width: 900px) {
+      .hero h1 { font-size: 22px; }
+      .summary,
+      .file-block { padding: 12px; }
+      th, td { padding: 8px; font-size: 12px; }
+      .charts-row { flex-direction: column; }
+    }
+
+    /* ── 报告标签页 ──
+       重新设计：从"按钮选中变绿色渐变块"改成分段控件（segmented control）
+       的样式——浅灰底槽 + 选中项浮成白色药丸，更接近成熟工具（如 GitHub/
+       Linear）里的页签观感，也跟下面卡片的白底形成呼应。 */
+    .report-tabs {
+      display: inline-flex;
+      gap: 2px;
+      padding: 4px;
+      margin-bottom: 18px;
+      background: #e9ebf0;
+      border-radius: 12px;
+      flex-wrap: wrap;
+    }
+    .report-tabs button {
+      font: inherit;
+      cursor: pointer;
+      padding: 8px 18px;
+      border-radius: 9px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 13.5px;
+      transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+    }
+    .report-tabs button:hover {
+      color: var(--heading);
+    }
+    .report-tabs button[aria-selected="true"] {
+      background: #ffffff;
+      color: var(--heading);
+      box-shadow: var(--shadow-sm);
+    }
+    .report-panel { display: none; }
+    .report-panel.is-active { display: block; }
+
+    /* ── 数据权限页（嵌入，与综合页隔离） ── */
+    .dp-shell {
+      font-family: "Avenir Next", "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+      color: #1a2b22;
+      line-height: 1.6;
+    }
+
+    /* 重置全局 table 样式污染 */
+    .dp-shell table {
+      border-collapse: collapse !important;
+      border-spacing: 0 !important;
+      border: none !important;
+      border-radius: 0 !important;
+      background: transparent !important;
+    }
+    .dp-shell th, .dp-shell td {
+      border: none !important;
+      border-bottom: 1px solid #edf2f7 !important;
+      background: transparent !important;
+    }
+
+    .dp-shell .dp-header {
+      position: relative;
+      background: linear-gradient(165deg, #0b1220 0%, #121a2c 55%, #0e2422 100%);
+      color: #f4f7fb;
+      padding: 26px 28px 24px;
+      border-radius: 18px;
+      margin-bottom: 24px;
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+    }
+    .dp-shell .dp-header::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 3px;
+      background: linear-gradient(90deg, #14b8a6, #22d3ee 45%, #14b8a6 100%);
+    }
+    .dp-shell .dp-header h1 { font-size: 1.4rem; font-weight: 700; letter-spacing: .01em; margin: 0 0 6px; }
+    .dp-shell .dp-header .subtitle { margin: 0; color: #aab4c8; font-size: .9rem; }
+    .dp-shell .dp-header .meta-row { margin-top: 16px; display: flex; gap: 24px; flex-wrap: wrap; }
+    .dp-shell .dp-header .meta-item { font-size: .8rem; color: #8b95ab; }
+    .dp-shell .dp-header .meta-item strong { color: #8ce8d4; font-weight: 600; }
+
+    .dp-shell .dp-body { padding: 0 0 32px; }
+
+    /* ── dp-shell 内部组件（与 Python 生成的类名严格对齐） ── */
+
+    /* 统计卡片区（Python 生成 .summary-grid / .summary-card） */
+    .dp-shell .dp-stats { margin-bottom: 4px; }
+    .dp-shell .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+    .dp-shell .summary-card {
+      background: #fff;
+      border-radius: 14px;
+      padding: 18px 20px;
+      box-shadow: var(--shadow-sm);
+      border: 1px solid var(--border);
+      border-top: 3px solid transparent;
+    }
+    .dp-shell .summary-card.critical { border-top-color: var(--critical-strong); }
+    .dp-shell .summary-card.high     { border-top-color: var(--major-strong); }
+    .dp-shell .summary-card.medium   { border-top-color: var(--minor-strong); }
+    .dp-shell .summary-card.info     { border-top-color: var(--info-strong); }
+    .dp-shell .summary-card .count   { font-size: 2.1rem; font-weight: 800; line-height: 1; }
+    .dp-shell .summary-card.critical .count { color: var(--critical-text); }
+    .dp-shell .summary-card.high     .count { color: var(--major-text); }
+    .dp-shell .summary-card.medium   .count { color: var(--minor-text); }
+    .dp-shell .summary-card.info     .count { color: var(--info-text); }
+    .dp-shell .summary-card .label   { margin-top: 8px; font-size: .72rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .07em; }
+
+    /* 区块标题 */
+    .dp-shell .dp-section { margin-bottom: 24px; }
+    .dp-shell .dp-section-title {
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--heading);
+      margin: 0 0 14px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* 角色定义盒（Python 生成 .role-box / .role-icon / .role-info） */
+    .dp-shell .dp-roles { display: flex; flex-direction: column; gap: 10px; }
+    .dp-shell .role-box {
+      background: #fff;
+      border-radius: 12px;
+      padding: 16px 20px;
+      box-shadow: 0 2px 10px rgba(17,51,38,.07);
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+    }
+    .dp-shell .role-box.muted {
+      background: #f8f9fb;
+      border: 1px solid var(--border);
+      box-shadow: none;
+    }
+    .dp-shell .role-icon { font-size: 1.8rem; line-height: 1; flex-shrink: 0; }
+    .dp-shell .role-info { flex: 1; min-width: 0; }
+    .dp-shell .role-info h3 { font-size: 1rem; font-weight: 700; color: var(--heading); margin: 0 0 4px; }
+    .dp-shell .role-info .role-md { font-size: .88rem; color: #4a5568; margin-top: 8px; line-height: 1.65; word-break: break-word; }
+    .dp-shell .role-info code { background: #edf2f7; padding: 1px 6px; border-radius: 4px; font-size: .85em; }
+
+    /* gate banner */
+    .dp-shell .dp-gate { margin-bottom: 20px; }
+
+    /* 审计表格包装（Python 生成 .table-wrap > table.dp-audit）
+       表头从深绿底改成跟报告其它表格（.ec-table）同一套浅底大写小标签，
+       整份报告的表格风格统一，不再是"深色表头 vs 浅色表头"两套语言。 */
+    .dp-shell .table-wrap {
+      overflow-x: auto;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: var(--shadow-sm);
+    }
+    .dp-shell table.dp-audit {
+      width: 100% !important;
+      border-collapse: collapse !important;
+      border-spacing: 0 !important;
+      border: none !important;
+      border-radius: 0 !important;
+      background: transparent !important;
+      font-size: .84rem;
+    }
+    .dp-shell .dp-audit th {
+      background: #fafbfd !important;
+      color: var(--muted) !important;
+      padding: 11px 14px !important;
+      text-align: left !important;
+      font-size: .68rem !important;
+      font-weight: 700 !important;
+      text-transform: uppercase !important;
+      letter-spacing: .07em !important;
+      white-space: nowrap !important;
+      border-bottom: 1px solid var(--border) !important;
+      position: sticky;
+      top: 0;
+    }
+    .dp-shell .dp-audit td {
+      padding: 11px 14px !important;
+      border-bottom: 1px solid var(--border) !important;
+      vertical-align: top !important;
+      color: var(--text) !important;
+      background: transparent !important;
+    }
+    .dp-shell .dp-audit tr:last-child td { border-bottom: none !important; }
+    .dp-shell .dp-audit tr:hover td { background: #f8f9fb !important; }
+    .dp-shell .dp-audit tr.row-critical td { background: var(--critical-bg) !important; }
+    .dp-shell .dp-audit tr.row-critical:hover td { background: #fbdcda !important; }
+    .dp-shell .dp-audit tr.row-major td { background: var(--major-bg) !important; }
+    .dp-shell .dp-audit tr.row-major:hover td { background: #fbe4c4 !important; }
+
+    /* HTTP 方法 & 严重性徽标（Python 生成 .badge .badge-*） */
+    .dp-shell .badge {
+      display: inline-block; padding: 2px 9px; border-radius: 6px;
+      font-size: .72rem; font-weight: 700; letter-spacing: .04em; white-space: nowrap;
+    }
+    .dp-shell .badge-get    { background: var(--info-bg); color: var(--info-text); }
+    .dp-shell .badge-post   { background: var(--safe-bg); color: var(--safe-text); }
+    .dp-shell .badge-put    { background: var(--minor-bg); color: var(--minor-text); }
+    .dp-shell .badge-delete { background: var(--critical-bg); color: var(--critical-text); }
+    .dp-shell .badge-patch  { background: #f4f0fd; color: #6b46c1; }
+    .dp-shell .badge-critical { background: var(--critical-bg); color: var(--critical-text); border: 1px solid var(--critical-border); }
+    .dp-shell .badge-high     { background: var(--major-bg); color: var(--major-text); border: 1px solid var(--major-border); }
+    .dp-shell .badge-medium   { background: var(--minor-bg); color: var(--minor-text); border: 1px solid var(--minor-border); }
+    .dp-shell .badge-info     { background: var(--info-bg); color: var(--info-text); border: 1px solid var(--info-border); }
+
+    /* 风险文字 */
+    .dp-shell .risk-zh { font-size: .82rem; color: var(--text); font-weight: 600; line-height: 1.4; }
+
+    /* Issue 列表（Python 生成 .issue-list） */
+    .dp-shell .issue-list { list-style: none !important; margin: 6px 0 0; padding: 0; }
+    .dp-shell .issue-list li { position: relative; padding: 3px 0 3px 18px; font-size: .84rem; color: #4a5568; line-height: 1.55; }
+    .dp-shell .issue-list li::before { content: "▸"; position: absolute; left: 2px; color: #e53e3e; }
+    .dp-shell .issue-list li strong { color: var(--heading); }
+    .dp-shell .issue-list code { background: #edf2f7; padding: 1px 5px; border-radius: 3px; font-size: .85em; }
+
+    /* 修复建议卡片（Python 生成 .fix-card） */
+    .dp-shell .fix-card {
+      background: #f0faf5;
+      border-left: 4px solid var(--accent);
+      border-radius: 0 10px 10px 0;
+      padding: 13px 16px;
+      margin-top: 10px;
+    }
+    .dp-shell .fix-card h4 { font-size: .84rem; font-weight: 700; color: var(--heading); margin: 0 0 6px; }
+    .dp-shell .fix-card p, .dp-shell .fix-card li { font-size: .83rem; color: #2d4a3d; line-height: 1.6; margin: 0; }
+    .dp-shell .fix-card ul, .dp-shell .fix-card ol { padding-left: 18px; margin: 6px 0; }
+    .dp-shell .fix-card code { background: #d4efe4; padding: 1px 5px; border-radius: 4px; font-size: .85em; }
+
+    /* 代码块（Python 生成 .code-block） */
+    .dp-shell .code-block {
+      background: var(--code-bg); color: #e2e8f0; border-radius: 9px;
+      padding: 12px 16px; margin-top: 8px;
+      font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+      font-size: .78rem; line-height: 1.55; overflow-x: auto; white-space: pre-wrap; word-break: break-word;
+    }
+
+    /* 端点详情折叠（Python 生成 details.issue-fold） */
+    .dp-shell details.issue-fold {
+      background: #fff;
+      border-radius: 10px;
+      box-shadow: var(--shadow-sm);
+      margin-bottom: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .dp-shell details.issue-fold > summary {
+      cursor: pointer;
+      list-style: none;
+      padding: 13px 16px;
+      font-weight: 600;
+      font-size: .9rem;
+      color: var(--heading);
+      background: linear-gradient(180deg, #fafbfd 0%, #fff 100%);
+      border-bottom: 1px solid transparent;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      transition: background .15s;
+    }
+    .dp-shell details.issue-fold > summary::-webkit-details-marker { display: none; }
+    .dp-shell details.issue-fold > summary::before { content: "▸"; font-size: 11px; color: var(--accent); transition: transform .15s; }
+    .dp-shell details.issue-fold[open] > summary::before { transform: rotate(90deg); }
+    .dp-shell details.issue-fold[open] > summary { border-bottom-color: var(--border); background: var(--accent-soft); }
+    .dp-shell .issue-fold-body { padding: 16px 20px; font-size: .85rem; color: #4a5568; }
+    .dp-shell .issue-fold-body p { margin: 6px 0; line-height: 1.65; }
+    .dp-shell .issue-fold-body strong { color: var(--heading); }
+
+    /* dp-fold（端点详情另一种渲染，Python 生成 details.dp-fold） */
+    .dp-shell .dp-folds { display: flex; flex-direction: column; gap: 10px; }
+    .dp-shell .dp-fold {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: var(--shadow-sm);
+    }
+    .dp-shell .dp-fold > summary {
+      cursor: pointer;
+      list-style: none;
+      padding: 13px 16px;
+      font-weight: 600;
+      font-size: .9rem;
+      color: var(--heading);
+      background: linear-gradient(180deg, #fafbfd 0%, #fff 100%);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .dp-shell .dp-fold > summary::-webkit-details-marker { display: none; }
+    .dp-shell .dp-fold > summary::before { content: "▸"; font-size: 11px; color: var(--accent); transition: transform .15s; }
+    .dp-shell .dp-fold[open] > summary::before { transform: rotate(90deg); }
+    .dp-shell .dp-fold-body { padding: 16px; font-size: .85rem; color: #4a5568; }
+
+    /* issue list（dp-fold 内部用） */
+    .dp-shell .dp-issue-list { list-style: none; margin: 8px 0 0; padding: 0; }
+    .dp-shell .dp-issue-list li { position: relative; padding: 3px 0 3px 18px; font-size: .84rem; color: #4a5568; }
+    .dp-shell .dp-issue-list li::before { content: "▸"; position: absolute; left: 2px; color: #e53e3e; }
+
+    /* dp-fix（dp-fold 内部修复建议） */
+    .dp-shell .dp-fix {
+      background: #f0faf5;
+      border-left: 4px solid var(--accent);
+      border-radius: 0 10px 10px 0;
+      padding: 12px 16px;
+      margin-top: 10px;
+    }
+    .dp-shell .dp-fix h4 { font-size: .84rem; font-weight: 700; color: var(--heading); margin: 0 0 6px; }
+    .dp-shell .dp-fix p, .dp-shell .dp-fix li { font-size: .83rem; color: #2d4a3d; line-height: 1.6; margin: 0; }
+    .dp-shell .dp-fix code { background: #d4efe4; padding: 1px 5px; border-radius: 4px; font-size: .85em; }
+
+    /* dp-code（dp-fold 内部代码块） */
+    .dp-shell .dp-code {
+      background: var(--code-bg); color: #e2e8f0; border-radius: 9px;
+      padding: 12px 16px; margin-top: 8px;
+      font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+      font-size: .78rem; line-height: 1.55; overflow-x: auto; white-space: pre-wrap; word-break: break-word;
+    }
+
+    /* 存量越权风险区块（dp-shell 内，全文扫描）*/
+    .dp-shell .legacy-privilege-block {
+      background: var(--minor-bg);
+      border: 1px solid var(--minor-border);
+      border-left: 4px solid var(--minor-strong);
+      border-radius: 12px;
+      padding: 16px 18px;
+      margin-bottom: 16px;
+    }
+    .dp-shell .legacy-privilege-block .lp-title { font-size: 14px; font-weight: 700; color: var(--minor-strong); margin: 0 0 4px; }
+    .dp-shell .legacy-privilege-block .lp-subtitle { font-size: 12px; color: var(--minor-text); margin: 0 0 14px; }
+
+    .dp-shell .dp-footer {
+      text-align: center; font-size: .78rem; color: #a0aec0;
+      margin-top: 36px; padding-top: 20px; border-top: 1px solid var(--border);
+    }
+
+    /* ── 综合审查 Tab 权限接口表（privilege_endpoints 模式，在 dp-shell 外） ── */
+    .perm-table-wrap {
+      overflow-x: auto;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: var(--shadow-sm);
+    }
+    .perm-table {
+      width: 100%;
+      border-collapse: collapse !important;
+      border-spacing: 0 !important;
+      border: none !important;
+      border-radius: 0 !important;
+      background: transparent !important;
+      font-size: .84rem;
+    }
+    .perm-table th {
+      background: #fafbfd !important;
+      color: var(--muted) !important;
+      padding: 10px 14px !important;
+      text-align: left !important;
+      font-size: .68rem !important;
+      font-weight: 700 !important;
+      text-transform: uppercase !important;
+      letter-spacing: .07em !important;
+      white-space: nowrap !important;
+      border-bottom: 1px solid var(--border) !important;
+    }
+    .perm-table td {
+      padding: 10px 14px !important;
+      border-bottom: 1px solid var(--border) !important;
+      vertical-align: top !important;
+      color: var(--text) !important;
+      background: transparent !important;
+    }
+    .perm-table tr:last-child td { border-bottom: none !important; }
+    .perm-table tr:hover td { background: #f8f9fb !important; }
+    .api-permission-block { overflow-x: auto; }
+
+    /* 存量越权风险区块（综合审查 Tab，全文扫描） */
+    .legacy-privilege-block {
+      background: var(--minor-bg);
+      border: 1px solid var(--minor-border);
+      border-left: 4px solid var(--minor-strong);
+      border-radius: 12px;
+      padding: 16px 18px;
+      margin-bottom: 16px;
+    }
+    .legacy-privilege-block .lp-title { font-size: 14px; font-weight: 700; color: var(--minor-strong); margin: 0 0 4px; }
+    .legacy-privilege-block .lp-subtitle { font-size: 12px; color: var(--minor-text); margin: 0 0 14px; }
+    /* 根因聚合卡片 */
+    .cluster-card { border-left: 4px solid #6366f1; }
+    .cluster-badge {
+      background: #6366f1; color: #fff;
+      font-size: 11px; padding: 2px 8px;
+      border-radius: 10px; margin-left: 8px;
+      font-weight: 600; letter-spacing: .02em;
+    }
+    .cluster-locations { margin: 8px 0 4px; }
+    .cluster-locations > summary {
+      cursor: pointer; color: #6366f1;
+      font-size: 13px; font-weight: 500;
+    }
+    .cluster-locations > summary:hover { text-decoration: underline; }
+    .loc-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+    .loc-table th, .loc-table td {
+      padding: 4px 8px; border: 1px solid #e5e7eb; text-align: left;
+    }
+    .loc-table th { background: #f9fafb; font-weight: 600; }
+    .loc-file { font-family: monospace; color: #374151; }
+    .loc-line { text-align: center; color: #6b7280; white-space: nowrap; }
+    .loc-snippet { color: #4b5563; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* ── Charts Row (并列布局) ── */
+    .charts-row {
+      display: flex;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+
+    /* ── Chart Section ── */
+    .chart-section {
+      flex: 1 1 0;
+      min-width: 0;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .chart-container {
+      position: relative;
+      height: 260px;
+    }
+
+    /* ── Top 3 Criticals in Hero ── */
+    .top-criticals {
+      position: relative;
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid rgba(255,255,255,0.12);
+    }
+
+    .top-criticals h3 {
+      margin: 0 0 10px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #ff9d94;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .top-criticals ul {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .top-criticals li {
+      font-size: 13px;
+      color: #d6dcea;
+      line-height: 1.5;
+      padding: 9px 12px;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.09);
+      border-left: 3px solid #f2645a;
+      border-radius: 0 8px 8px 0;
+    }
+
+    .top-criticals li strong {
+      color: #ffe1dc;
+      font-weight: 700;
+      display: block;
+      font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+      font-size: 12px;
+    }
+
+    .top-criticals[hidden] { display: none !important; }
+
+    .top-criticals .tc-desc {
+      display: block;
+      margin-top: 3px;
+    }
+
+    .top-criticals .tc-source {
+      display: inline-block;
+      margin-bottom: 4px;
+      padding: 1px 7px;
+      border-radius: 5px;
+      background: rgba(255,255,255,0.14);
+      color: #f4f7fb;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+
+    /* ── Export Dropdown ── */
+    .export-dropdown {
+      position: relative;
+    }
+
+    .export-menu {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 4px);
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.12);
+      min-width: 160px;
+      z-index: 100;
+      overflow: hidden;
+    }
+
+    .export-menu a {
+      display: block;
+      padding: 10px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--heading);
+      text-decoration: none;
+      transition: background 0.12s;
+    }
+
+    .export-menu a:hover {
+      background: #eef5f1;
+    }
+
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="hero">
+      <h1>AI Code Review 报告</h1>
+      <p class="hero-meta">服务: rps | 生成时间: 2026-12-16 18:19:38</p>
+      <div class="top-criticals" id="top-criticals" hidden>
+        <h3>最需要先看的问题（Critical）</h3>
+        <ul id="top-criticals-list"></ul>
+      </div>
+    </header>
+
+    <div class="report-tabs" role="tablist" aria-label="报告视图">
+      <button type="button" role="tab" id="tab-general" aria-controls="panel-general" aria-selected="true" onclick="switchReportTab('general')">综合审查</button>
+      <button type="button" role="tab" id="tab-dp" aria-controls="panel-dp" aria-selected="false" onclick="switchReportTab('dp')">权限与业务规则</button>
+    </div>
+
+    <div id="panel-general" class="report-panel is-active" role="tabpanel" aria-labelledby="tab-general">
+    <section class="summary">
+      <h2>总体结论</h2>
+      <div id="summary-text" class="summary-body summary-preformatted"><p><strong>说明：</strong>下方仍有 Critical 3 条、Major 7 条需要处理，多为门禁加固或需求对账类，不等于已证实的漏洞，请逐条看明细。</p><div class="summary-condensed"><p>合并 <strong>18</strong> 个分片审查，共 <strong>10</strong> 条发现 （Critical 3 · Major 7 · Minor 0 · Info 0）。</p><p>其中本次代码本身 1 条，Critical 3 条、Major 6 条来自「牵连影响」（改动波及到的其他调用点）；两部分都在下方「需要处理的问题」里逐条展开。</p><p>逐条明细见下方「需要处理的问题」。</p><details class="summary-raw-details"><summary>展开各分片原文结论</summary><pre class="summary-raw-pre"><strong>分片 1</strong>
+
+本分片 OmsGetLabelCmd.java 的新增行未发现可确认的安全问题。三个方法均在 validateCustomerAccount(apiKey) 和 accessibleAccountIds 归属校验之后、读取或生成面单之前调用 labelRetentionValidator.validate(simpleLabelDto.getId())，未削弱现有身份与数据范围控制。
+
+<strong>已审查无风险接口</strong>
+- UNKNOWN /label/get-label-base64/pdf/{trackingNumber}：getLabelBase64 保留账户与 orgId 校验，无新增权限风险。
+- UNKNOWN /label/get-label-by-customer-ref-id/{customerRefId}：getLabelByCustomerRefId 按 accessibleAccountIds 查询并再次核对 orgId，无新增权限风险。
+- UNKNOWN /label/get-label-base64/v2：getLabelBase64V2 在生成面单前核对 orgId，无新增权限风险。
+- UNKNOWN /ags/label/get-label-base64/pdf/{trackingNumber}：复用 getLabelBase64 的账户与归属校验，无新增权限风险。
+- UNKNOWN /ags/label/get-label-by-customer-ref-id/{customerRefId}：复用 getLabelByCustomerRefId 的数据范围校验，无新增权限风险。
+
+<strong>需人工确认</strong>
+以下方法未提供属于本分片的 + 行 diff，不对其实现作安全结论：
+- LabelRetentionValidator.validate(Long labelId)：需人工确认；在本分片中由三个已校验归属的方法调用。
+- LabelTrackEndKafkaHandler.consumer()：需人工确认，无直接 HTTP 入口。
+- LabelTrackEndKafkaHandler.messageType()：需人工确认，无直接 HTTP 入口。
+- LabelTrackEndKafkaHandler.accept(TrkEventCreatedMsg msg)：需人工确认，无直接 HTTP 入口。
+- LabelTrackEndKafkaHandler.handle(TrkEventCreatedMsg msg)：需人工确认，无直接 HTTP 入口。
+- LabelTrackEndKafkaHandler.trackingNo(TrkEventCreatedMsg msg)：需人工确认，无直接 HTTP 入口。
+- LabelTrackEndKafkaHandler.orgId(TrkEventCreatedMsg msg)：需人工确认，无直接 HTTP 入口。
+
+接口覆盖率：清单共 12 个接口，已审查 12 个，0 个存在权限风险，5 个无风险，7 个待确认
+
+<strong>分片 2</strong>
+
+本分片仅审查 LabelRetentionValidator.java 的新增代码，未发现可由所给 diff 确认的安全漏洞；未执行任何命令，结论不覆盖其他分片。
+
+<strong>已审查无风险接口</strong>
+- UNKNOWN /label/get-label-base64/pdf/{trackingNumber}：本分片仅新增时间限制校验，未新增数据返回或削弱资源归属校验。
+- UNKNOWN /label/get-label-by-customer-ref-id/{customerRefId}：本分片未改变身份验证及数据范围。
+- UNKNOWN /label/get-label-base64/v2：本分片未改变身份验证及数据范围。
+- UNKNOWN /ags/label/get-label-base64/pdf/{trackingNumber}：本分片未新增匿名放行或跨客户访问逻辑。
+- UNKNOWN /ags/label/get-label-by-customer-ref-id/{customerRefId}：本分片未新增匿名放行或跨客户访问逻辑。
+- — LabelRetentionValidator.validate(Long labelId)：不是独立 HTTP 入口，仅查询时间并执行限制，不直接返回面单数据；资源归属校验仍须由调用方承担。
+
+<strong>需人工确认</strong>
+以下方法的实现不在本分片 diff 内，无法对其权限行为作出结论：
+- — LabelTrackEndKafkaHandler.consumer()
+- — LabelTrackEndKafkaHandler.messageType()
+- — LabelTrackEndKafkaHandler.accept()
+- — LabelTrackEndKafkaHandler.handle()
+- — LabelTrackEndKafkaHandler.trackingNo()
+- — LabelTrackEndKafkaHandler.orgId()
+
+接口覆盖率：清单共 12 个接口，已审查 12 个，0 个存在权限风险，6 个无风险，6 个待确认
+
+<strong>分片 3</strong>
+
+本分片仅审查 LabelRetentionConfig.java 的新增代码，未发现可由该 diff 确认的安全问题；maxAgeDays 和 blockDays 均已设置默认值，未新增凭证字段或 HTTP 入口。其余接口与消费逻辑不在本分片 diff 内，不据此断言其权限安全性。
+
+<strong>分片 4</strong>
+
+本分片三个 DAO 文件的新增行未发现可确认的安全问题：LabelDao 新增查询使用参数绑定，未见 SQL 拼接或凭证暴露；不能仅凭 findLabelKeysByTrackingNumber 未限定 orgId 就认定越权，仍需结合调用方的可信边界判断。
+
+<strong>需人工确认接口/方法</strong>
+以下实现均不在本分片 diff 内，无法仅凭本分片断言权限行为；不将上下文中的潜在问题作为本分片 finding。
+- UNKNOWN /label/get-label-base64/pdf/{trackingNumber}：需人工确认身份验证与 orgId 归属校验。
+- UNKNOWN /label/get-label-by-customer-ref-id/{customerRefId}：需人工确认 accessibleAccountIds 数据范围。
+- UNKNOWN /label/get-label-base64/v2：需人工确认查询与生成面单时的数据归属校验。
+- UNKNOWN /ags/label/get-label-base64/pdf/{trackingNumber}：需人工确认身份验证与 orgId 归属校验。
+- UNKNOWN /ags/label/get-label-by-customer-ref-id/{customerRefId}：需人工确认 accessibleAccountIds 数据范围。
+- LabelRetentionValidator.validate()（无 HTTP 映射）：需人工确认调用前已完成面单访问授权。
+- LabelTrackEndKafkaHandler.consumer()（无 HTTP 映射）：实现不在本分片，需人工确认。
+- LabelTrackEndKafkaHandler.messageType()（无 HTTP 映射）：实现不在本分片，需人工确认。
+- LabelTrackEndKafkaHandler.accept()（无 HTTP 映射）：需人工确认消息信任边界。
+- LabelTrackEndKafkaHandler.handle()（无 HTTP 映射）：需人工确认跨 orgId 查询和更新是否符合业务授权。
+- LabelTrackEndKafkaHandler.trackingNo()（无 HTTP 映射）：实现不在本分片，需人工确认。
+- LabelTrackEndKafkaHandler.orgId()（无 HTTP 映射）：需人工确认 orgId 来源及可信性。
+
+接口覆盖率：清单共 12 个接口，已审查 12 个，0 个存在权限风险，0 个无风险，12 个待确认
+
+<strong>分片 5</strong>
+
+本分片仅审查 RpsLabelExtDaoImpl.java 的新增代码，未发现可确认的安全问题：SQL 仅拼接固定字符串，labelId 通过占位符绑定，查询资源由 JdbcTemplate 管理。清单中的 5 个 HTTP 入口及 7 个其他方法实现不在本分片 diff 内，权限行为需人工确认；接口覆盖率：清单共 12 个接口，已核对 12 个，0 个确认存在权限风险，0 个确认无风险，12 个待确认。
+
+<strong>分片 6</strong>
+
+本分片仅新增 LabelAgeDto、LabelKeyDto 两个数据传输类，未发现可由所提供 diff 确认的安全问题。本分片不含 HTTP 入口、鉴权或数据查询实现，无法据此断言全局接口清单的权限安全性，相关接口需在对应实现分片中审查。
+
+<strong>分片 7</strong>
+
+本分片仅审查 RpsLabelExt.java 的新增行，未发现可确认的安全问题；该实体未新增 HTTP 入口、凭证字段或鉴权放行逻辑。其他文件及接口仅作为上下文提供，不属于本分片 diff 的审查范围，无法据此断言其权限安全性。
+
+<strong>分片 8</strong>
+
+仅审查本分片 diff 中 RpsKafkaDispatcher、RpsKafkaHandler、RpsKafkaJson 的新增代码，未发现可由现有证据确认的安全漏洞。本分片未包含 HTTP 映射或鉴权实现；全局清单中的接口实现不在本分片 diff 内，无法断言其权限安全性，需由对应分片确认。
+
+<strong>分片 9</strong>
+
+本分片仅审查提供 diff 中的两个新增文件，发现 1 处缺失 orgId 时跨客户写入闭环状态的风险；未发现新增凭证泄露或危险代码执行操作。
+
+<strong>已审查无风险接口</strong>
+- — LabelTrackEndKafkaHandler.consumer()：仅返回消费者枚举，无数据访问。
+- — LabelTrackEndKafkaHandler.messageType()：仅返回消息类型，无数据访问。
+- — LabelTrackEndKafkaHandler.accept()：仅检查消息字段，不读取或修改客户数据；不代表对 handle 的归属校验认可。
+- — LabelTrackEndKafkaHandler.trackingNo()：仅提取消息字段，无独立数据访问。
+- — LabelTrackEndKafkaHandler.orgId()：仅提取消息字段，无独立数据访问。
+
+<strong>存在风险的方法</strong>
+- UNKNOWN UNKNOWN — LabelTrackEndKafkaHandler.handle(TrkEventCreatedMsg msg)：缺失 orgId 时可能跨客户修改，见 finding；无已知 HTTP 映射。
+
+<strong>需人工确认</strong>
+- UNKNOWN /label/get-label-base64/pdf/{trackingNumber}：实现未在本分片 diff 内，无法断言权限。
+- UNKNOWN /label/get-label-by-customer-ref-id/{customerRefId}：实现未在本分片 diff 内，无法断言权限。
+- UNKNOWN /label/get-label-base64/v2：实现未在本分片 diff 内，无法断言权限。
+- UNKNOWN /ags/label/get-label-base64/pdf/{trackingNumber}：实现未在本分片 diff 内，无法断言权限。
+- UNKNOWN /ags/label/get-label-by-customer-ref-id/{customerRefId}：实现未在本分片 diff 内，无法断言权限。
+- — LabelRetentionValidator.validate()：实现未在本分片 diff 内，无法断言权限。
+
+接口覆盖率：清单共 12 个接口，已审查 12 个，1 个存在权限风险，5 个无风险，6 个待确认
+
+<strong>分片 10</strong>
+
+本分片仅新增 OmsGetLabelCmdRetentionTest.java，未发现新增行引入的安全问题；API_KEY 为 Mockito 测试数据，不构成真实凭证泄露。测试覆盖了面单限制拦截及 getLabelBase64 无访问权限时不调用 LabelRetentionValidator 的行为，但不能据此证明生产接口整体安全。
+
+<strong>已审查无风险接口</strong>
+本分片 diff 未新增或修改生产接口实现，无可独立确认整体权限安全的接口。
+
+<strong>需人工确认</strong>
+以下均不在本分片 diff 内，无法仅凭本分片断言权限行为：
+- UNKNOWN /label/get-label-base64/pdf/{trackingNumber}：需在生产实现所属分片确认身份与 orgId 归属校验。
+- UNKNOWN /label/get-label-by-customer-ref-id/{customerRefId}：需在生产实现所属分片确认 accessibleAccountIds 数据范围。
+- UNKNOWN /label/get-label-base64/v2：需在生产实现所属分片确认两种查询路径的归属校验。
+- UNKNOWN /ags/label/get-label-base64/pdf/{trackingNumber}：需在生产实现所属分片确认身份与 orgId 归属校验。
+- UNKNOWN /ags/label/get-label-by-customer-ref-id/{customerRefId}：需在生产实现所属分片确认 accessibleAccountIds 数据范围。
+- LabelRetentionValidator.validate()（无直接 HTTP 入口）：需在所属分片确认限制校验行为。
+- LabelTrackEndKafkaHandler.consumer()（无直接 HTTP 入口）：需在所属分片确认消费配置。
+- LabelTrackEndKafkaHandler.messageType()（无直接 HTTP 入口）：需在所属分片确认消息类型约束。
+- LabelTrackEndKafkaHandler.accept()（无直接 HTTP 入口）：需在所属分片确认消息接受条件。
+- LabelTrackEndKafkaHandler.handle()（无直接 HTTP 入口）：需在所属分片确认消息对应的数据归属。
+- LabelTrackEndKafkaHandler.trackingNo()（无直接 HTTP 入口）：需在所属分片确认业务标识使用。
+- LabelTrackEndKafkaHandler.orgId()（无直接 HTTP 入口）：需在所属分片确认 orgId 数据范围约束。
+
+接口覆盖率：清单共 12 个接口，已审查 12 个，0 个存在权限风险，0 个无风险，12 个待确认
+
+<strong>分片 11</strong>
+
+本分片仅新增 LabelRetentionValidatorTest.java，未发现新增代码中可确认的安全问题。变更为基于 Mockito 的单元测试，不新增 HTTP 入口，不修改运行时鉴权或数据访问范围；其他文件及全局接口不属于本分片 diff 的审查范围。
+
+<strong>分片 12</strong>
+
+本分片新增的 3 个测试文件未发现可由 diff 证实的安全问题；测试使用模拟服务和固定测试数据，文件输出路径固定，未新增 HTTP 入口或修改鉴权配置。
+
+<strong>需人工确认</strong>
+以下全局清单项目的实现未在本分片 diff 内，无法断言权限：
+- UNKNOWN /label/get-label-base64/pdf/{trackingNumber}
+- UNKNOWN /label/get-label-by-customer-ref-id/{customerRefId}
+- UNKNOWN /label/get-label-base64/v2
+- UNKNOWN /ags/label/get-label-base64/pdf/{trackingNumber}
+- UNKNOWN /ags/label/get-label-by-customer-ref-id/{customerRefId}
+- LabelRetentionValidator.validate()（无 Controller 映射）
+- LabelTrackEndKafkaHandler.consumer()（无 Controller 映射）
+- LabelTrackEndKafkaHandler.messageType()（无 Controller 映射）
+- LabelTrackEndKafkaHandler.accept()（无 Controller 映射）
+- LabelTrackEndKafkaHandler.handle()（无 Controller 映射）
+- LabelTrackEndKafkaHandler.trackingNo()（无 Controller 映射）
+- LabelTrackEndKafkaHandler.orgId()（无 Controller 映射）
+
+接口覆盖率：去重后清单共 12 个接口/方法，已逐项核对审查范围，0 个存在已证实权限风险，0 个可确认无风险，12 个待确认。
+
+<strong>分片 13</strong>
+
+本分片仅新增 LabelTrackEndKafkaHandlerTest.java，未发现新增行中可确认的安全问题；测试使用 Mockito 模拟数据访问，不直接访问真实数据库，也未包含凭证或新增 HTTP 入口。生产代码及全局接口清单不在本分片 diff 内，无法据此断言其权限安全性，需在对应分片确认；测试辅助方法 msg(...) 不应视为 HTTP 入口。
+
+<strong>分片 14</strong>
+
+本分片仅修改 LabelFileServiceImplTest，新增 RpsBlobReader mock，并调整两个异常测试的桩调用；未发现新增安全问题。实际 diff 不涉及 HTTP 入口、鉴权或数据范围逻辑，其他文件的关联上下文不作为本分片变更结论。
+
+<strong>分片 15</strong>
+
+本分片可见的新增测试及文档未发现可确认的安全问题；生产实现及部分文档已被截断，不能据此确认实际鉴权、租户隔离和面单获取限制有效。
+
+HTTP 入口清单（方法 + 路径）：
+- GET /label/get-label-base64/pdf/{trackingNumber}：实现未在本分片 diff 内，无法断言权限。
+- GET /label/get-label-by-customer-ref-id/{customerRefId}：实现未在本分片 diff 内，无法断言权限。
+- POST /label/get-label-base64/v2：实现未在本分片 diff 内，无法断言权限。
+- UNKNOWN /ags/label/get-label-base64/pdf/{trackingNumber}：实现未在本分片 diff 内，无法断言权限。
+- UNKNOWN /ags/label/get-label-by-customer-ref-id/{customerRefId}：实现未在本分片 diff 内，无法断言权限。
+- UNKNOWN /label/internal/get-label-base64/pdf：文档提及该入口，但实现未在本分片 diff 内，无法断言权限。
+
+<strong>分片 16</strong>
+
+本分片的三个新增 Kafka 配置及适配类中，未发现可由所提供 diff 确认的新增安全问题；未见敏感信息输出、不安全反序列化或鉴权放行变更。本分片不包含 HTTP 映射，所列全局 HTTP 入口的实现及权限校验不在本分片 diff 内，无法断言其权限行为。
+
+<strong>分片 17</strong>
+
+本分片仅新增 PushLogTypeEnum.RPS_KAFKA_LABEL_TRACK_END 枚举配置，未发现可由所提供 diff 证实的新增安全问题。该变更未涉及 HTTP 入口、鉴权或数据范围校验；全局清单中的接口实现未在本分片 diff 内，无法断言其权限行为。
+
+<strong>分片 18</strong>
+
+本分片新增的 RpsKafkaConsumerEnum、RpsKafkaTopicEnum 仅定义消费者、主题及重试类型的枚举元数据，未发现可由所提供 diff 确认的安全问题。所列 HTTP 入口及其鉴权、数据归属校验实现均不在本分片 diff 内，无法断言其权限行为；本结论不代表对其他分片或完整分支的安全确认。</pre></details></div></div>
+      <div class="filter-row">
+        <span class="filter-label">点击筛选:</span>
+        <div class="chips">
+          <span class="chip critical filter-chip" data-filter="critical" onclick="filterBySeverity(this)">Critical: 3</span>
+          <span class="chip major filter-chip" data-filter="major" onclick="filterBySeverity(this)">Major: 7</span>
+          <span class="chip minor filter-chip" data-filter="minor" onclick="filterBySeverity(this)">Minor: 0</span>
+          <span class="chip info filter-chip" data-filter="info" onclick="filterBySeverity(this)">Info: 0</span>
+          <span class="chip">Total: 10</span>
+        </div>
+        <div class="chips-impact-note">牵连影响另有 74 条判定为安全，不计入以上统计</div>
+      </div>
+    </section>
+
+    <div class="charts-row">
+      <div class="chart-section" id="chart-section">
+        <h3 class="section-title">问题分布</h3>
+        <div class="chart-container">
+          <canvas id="categoryChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div id="filter-hint">
+      筛选中: <strong id="filter-hint-label"></strong>，仅显示对应问题
+      <span class="clear-filter" onclick="clearFilter()">清除筛选</span>
+    </div>
+
+    <div class="findings-toolbar" id="findings-toolbar" style="display: none;">
+      <!-- 筛选按钮已下线：与上方「总体结论」区的 filter-row（Critical/Major/Minor/Info 计数
+           chip）功能重复，且从未挂过点击事件，是从未生效的死代码（用户反馈"这个筛选多余了"）。
+           筛选统一走上方 filter-row 的 filterBySeverity()，这里只保留搜索 + 导出。 -->
+      <input type="text" class="findings-search" id="findings-search" placeholder="搜索文件/描述…">
+      <div class="export-dropdown">
+        <button class="toolbar-btn" id="export-btn">导出 ▼</button>
+        <div class="export-menu" id="export-menu" style="display:none;">
+          <a href="#" onclick="exportJira()">导出为 Jira</a>
+          <a href="#" onclick="exportExcel()">导出为 Excel</a>
+          <a href="#" onclick="exportCsv()">导出为 CSV</a>
+        </div>
+      </div>
+    </div>
+
+    <details class="security-section" style="border:1px solid #cfd8dc;border-radius:8px;padding:8px 14px;margin:0 0 14px 0;"><summary style="cursor:pointer;font-weight:600;">安全与权限（四层检查概览）</summary><table style="border-collapse:collapse;width:100%;font-size:12px;margin-top:6px;"><tr><td style="padding:4px 10px;white-space:nowrap;">权限码</td><td style="padding:4px 10px;white-space:nowrap;font-weight:400;">已查，规则 0 命中</td><td style="padding:4px 10px;color:#666;">新增接口是否挂了权限码、权限码是否被删</td></tr><tr><td style="padding:4px 10px;white-space:nowrap;">数据出口</td><td style="padding:4px 10px;white-space:nowrap;font-weight:400;">已查，规则 0 命中</td><td style="padding:4px 10px;color:#666;">凭证类字段 / 导出类接口 / 日志敏感与个人信息打印（按规则字面匹配；是否限量、是否脱敏由模型判断）</td></tr><tr><td style="padding:4px 10px;white-space:nowrap;">数据归属</td><td style="padding:4px 10px;white-space:nowrap;font-weight:400;">本道未检查</td><td style="padding:4px 10px;color:#666;">带编号参数是否按当前登录人的仓或客户核对（提测评审侧已做，本道待接入）</td></tr><tr><td style="padding:4px 10px;white-space:nowrap;">前后端对账</td><td style="padding:4px 10px;white-space:nowrap;font-weight:400;">本道未检查</td><td style="padding:4px 10px;color:#666;">前端用的权限码后端清单里是否有（只在前端评审运行；清单只覆盖已登记的服务）</td></tr></table><div style="font-size:12px;color:#888;margin-top:6px;">本期只提示不拦截；这里只统计固定规则与机器检查的命中；模型自己判断出的安全类发现不在此计数，见下方按行动分组的清单。</div></details><div class="summary-shard" style="border-left-color:#c53030;background:#fff5f5;"><span style="font-size:14px;color:#c53030;">⚠ 本次未识别到对应需求文档（可能是需求还没入库，或分支名/diff 缺少可匹配的业务关键词）。下方所有 finding（含牵连影响）的风险判断均未经需求预期核对，可能把「需求本来就要改的代码」误判为风险，请人工结合实际需求复核。</span></div><h2 class="section-title">需要处理的问题</h2><h2 class="section-title subsection-title">本次代码的问题（按处理方式分组）</h2><details class="action-group action-group-fix_now" open="open" style="margin-bottom:14px;border:1px solid #c53030;border-radius:8px;"><summary style="cursor:pointer;font-weight:700;font-size:15px;color:#c53030;padding:8px 12px;list-style:none;">&#128308; 立即修代码 &middot; 1 个问题</summary><div style="padding:0 12px 8px;"><div class="findings-list-wrap"><details class="file-group findings-file-group" open="open" id="fg-76fe7aff1369" data-file-path="rps-service/src/main/java/io/speedx/rps/service/kafka/consumer/trk/LabelTrackEndKafkaHandler.java" data-short-name="LabelTrackEndKafkaHandler.java" data-worst-severity="major"><summary class="file-group-summary"><span class="file-group-title"><span class="sev-indicator sev-major" aria-hidden="true"></span><span class="file-path-text">rps-service/src/main/java/io/speedx/rps/service/kafka/consumer/trk/LabelTrackEndKafkaHandler.java</span></span><span class="file-group-stats"><span class="stat-chip stat-major">1 Major</span></span><span class="file-group-count">1 个问题</span></summary><div class="file-group-body"><details class="finding-security-fold" style="margin-top:8px;border-top:1px dashed #e2e2e2;padding-top:8px;"><summary style="cursor:pointer;font-weight:600;font-size:13px;color:#555;">🔒 安全/权限相关 · 1 项（点击展开）</summary><div class="finding-card severity-major" data-severity="major" data-fkey="319fa37417" data-fid="M1"><div class="finding-header"><span class="sev-badge major">MAJOR</span><span class="finding-line" title="行号">L90-91</span><span class="finding-cat">权限与访问控制</span></div><div class="finding-body"><div class="fb-row fb-problem"><div class="fb-label">问题</div><div class="fb-text"><p>LabelTrackEndKafkaHandler.findLabels 在 orgId 缺失时，仅凭 trackingNo 查询所有客户的面单，handle 随后对全部查询结果调用 recordTrackEnd，没有确认闭环消息实际属于哪个 orgId。</p><p>注释已明确该查询可能命中多个 org 的面单。</p></div></div><div class="fb-row fb-impact"><div class="fb-label">后果</div><div class="fb-text"><p>依赖业务假设：不同 orgId 下相同 trackingNo 的面单并不必然属于同一次运输。</p><p>此时，一条合法但未携带 orgId 的闭环消息即可修改其他客户面单的 trackEndAt 和 trackEndEventCode，污染用于取面单拦截的数据，可能使无关客户的面单被错误限制获取。</p><p>该入口是 Kafka 消费方法，未提供对应 HTTP 映射。</p></div></div><div class="fb-row fb-fix"><div class="fb-label">怎么改</div><div class="fb-text"><p>修改 findLabels 的 orgId 缺失分支：查询结果涉及多个 orgId 时，不得批量调用 recordTrackEnd；</p><p>应先从可信的轨迹归属信息补全 orgId，再按 trackingNo 和 orgId 精确查询。无法确定归属时，应隔离消息并告警，避免写入其他客户的数据。</p></div></div><div class="fb-row fb-test"><div class="fb-label">怎么验</div><div class="fb-text"><p>准备 trackingNumber 相同、orgId 不同且属于不同运输的两张面单，发送 trackingNo 与两张面单相同、trackEnd=true、eventTs 有效但 orgId 缺失的 TrkEventCreatedMsg，验证不会同时修改两张面单；</p><p>补全其中一张面单对应的 orgId 后，验证仅更新该 orgId 的面单。</p></div></div></div></div></details></div></details></div></div></details>
+<style>
+.impact-section { margin: 16px 0 24px; }
+.impact-section .section-title { font-size: 18px; font-weight: 700; margin-bottom: 10px; }
+/* 颜色直接写死（不用 var(--minor-*)）：既往回归测过"这份样式表里一次都不能
+   出现 --minor-bg 这个变量名"（NEEDS_HUMAN 不该复用 minor 琥珀色，见下方
+   impact-stat.impact-needs-human 的注释），这里的抽样提示条语义完全不同
+   （跟严重度无关，只是"这批数据是抽样的"），但同一份样式表里带上这个变量
+   名字本身就会让那条回归测试的"零出现"断言失去意义。 */
+.impact-sample-banner {
+  background: #fdf7e0; color: #8a6208;
+  border: 1px solid #f1e096;
+  border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 600;
+  margin-bottom: 10px;
+}
+.impact-stats-banner { margin-bottom: 10px; }
+.impact-stat {
+  display: inline-block; padding: 4px 11px; border-radius: 8px; font-size: 12px;
+  font-weight: 700; margin-right: 8px;
+}
+.impact-stat.impact-risk { background: var(--critical-bg, #fdeceb); color: var(--critical-text, #b3261e); }
+/* NEEDS_HUMAN 改用 info 蓝（原用 minor 琥珀色，与"一般问题"严重度语义撞车——
+   需人工核实 ≠ 一个确定的低危问题，是"不知道，人来判断"，语义上更接近
+   info 的"仅供参考/待确认"，用户反馈"两套配色打架"实测已改） */
+.impact-stat.impact-needs-human { background: var(--info-bg, #eaf1fd); color: var(--info-text, #23509c); }
+.impact-stat.impact-safe { background: var(--safe-bg, #e8f6ee); color: var(--safe-text, #1a7a4c); }
+.impact-stat.impact-total { background: var(--chip-bg, #eef0f5); color: var(--muted, #667085); }
+.impact-section-note {
+  font-size: 13px; color: #666; line-height: 1.75; margin: 0 0 12px;
+  padding: 11px 14px; background: #f7f9fa; border-radius: 8px;
+}
+.impact-section-note p { margin: 0 0 7px; }
+.impact-section-note p:last-child { margin-bottom: 0; }
+.impact-section-note strong { color: #333; }
+.impact-note-legend {
+  margin: 0 0 8px; padding-left: 18px; list-style: none;
+}
+.impact-note-legend li { margin-bottom: 3px; }
+.impact-note-legend li::before {
+  content: "·"; margin-right: 6px; color: #999; font-weight: 700;
+}
+.impact-ratio-alert {
+  background: var(--major-bg, #fdf1e3); color: var(--major-text, #a85311);
+  border: 1px solid var(--major-border, #f4d19d); border-radius: 8px; padding: 8px 14px;
+  font-size: 13px; margin-bottom: 10px;
+}
+.impact-group { margin-bottom: 22px; }
+.impact-group-title {
+  font-size: 16px; font-weight: 700; margin: 14px 0 10px; color: #333;
+  padding-bottom: 6px; border-bottom: 1px solid #e5e5e5;
+}
+.impact-empty { color: #666; font-size: 13px; padding: 8px 0; }
+/* 卡片间距加大 + 阴影，强化"一张卡是一个独立问题"的边界感（用户反馈①） */
+.impact-risk-list { display: flex; flex-direction: column; gap: 16px; }
+.impact-card {
+  border: 1px solid var(--border, #e3e6ec); border-left: 4px solid #ccc; border-radius: 12px;
+  padding: 14px 16px; background: #fff; margin-bottom: 16px;
+  box-shadow: var(--shadow-sm, 0 1px 2px rgba(16,24,40,.06));
+}
+.impact-card.impact-risk { border-left-color: var(--critical-strong, #d1291f); background: linear-gradient(90deg, var(--critical-bg, #fdeceb) 0%, #fff 14px); }
+.impact-card.impact-needs-human { border-left-color: var(--info-strong, #2f66c9); background: linear-gradient(90deg, var(--info-bg, #eaf1fd) 0%, #fff 14px); }
+.impact-card.impact-safe { border-left-color: var(--safe-text, #1a7a4c); background: linear-gradient(90deg, var(--safe-bg, #e8f6ee) 0%, #fff 14px); }
+.impact-card-header {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 10px;
+  padding-bottom: 8px; border-bottom: 1px solid #f0f0f0;
+}
+.impact-badge {
+  font-size: 11.5px; font-weight: 800; padding: 4px 10px; border-radius: 7px;
+  text-transform: none; border: 1px solid transparent;
+}
+/* 加边框跟主报告 .sev-badge 视觉语言对齐（用户反馈"两种报告风格不统一"） */
+.impact-badge.impact-risk { background: var(--critical-bg, #fdeceb); color: var(--critical-text, #b3261e); border-color: var(--critical-border, #f3b7b2); }
+.impact-badge.impact-needs-human { background: var(--info-bg, #eaf1fd); color: var(--info-text, #23509c); border-color: var(--info-border, #c0d6f6); }
+.impact-badge.impact-safe { background: var(--safe-bg, #e8f6ee); color: var(--safe-text, #1a7a4c); border-color: var(--safe-border, #aee3c4); }
+.impact-index { font-size: 12px; color: #888; }
+.impact-source-tag { font-size: 12.5px; color: #555; background: #f2f2f2; border-radius: 4px; padding: 2px 7px; }
+/* 字段之间用细分隔线拉开节奏，避免"挤成一坨"（用户反馈①的卡内延伸） */
+.impact-field { margin: 0; padding: 8px 0; font-size: 14px; }
+.impact-field + .impact-field { border-top: 1px dashed #ececec; }
+.impact-field-label {
+  font-weight: 700; color: #555; font-size: 12px; margin-bottom: 4px;
+  text-transform: uppercase; letter-spacing: .02em;
+}
+.impact-field p { margin: 0; }
+/* “怎么办”做成醒目的行动召唤条，呼应主报告 .fix-card/.dp-fix 的视觉语言，
+   同时用底色块把它和上面的说明性文字区分开——减轻“每张卡都在念同一句话”
+   的观感（用户反馈④之一：内容本身仍是模板句，属内容生成侧，此处只做视觉区隔）*/
+.impact-action {
+  background: #f3faf7; border-left: 3px solid var(--accent, #0f766e);
+  border-radius: 0 8px 8px 0; padding: 8px 12px; color: #2d4a3d;
+}
+/* 代码上下文块：文件名/行号做成编辑器 tab 条，深色代码正文 + 高亮目标行，
+   解决用户反馈②（file:line 太不显眼）与③（无上下文、无高亮） */
+.impact-code-tab {
+  display: flex; align-items: baseline; gap: 10px; background: #1a2438;
+  color: #cbd5e0; font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 12px; padding: 7px 13px; border-radius: 8px 8px 0 0; margin-top: 8px;
+}
+.impact-code-tab-path { font-weight: 600; color: #e2e8f0; word-break: break-all; }
+.impact-code-tab-line { color: #7dd3e8; white-space: nowrap; }
+.impact-code-body {
+  background: var(--code-bg, #10182b); border-radius: 0 0 8px 8px; padding: 7px 0;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 12.5px; line-height: 1.65; overflow-x: auto;
+}
+.impact-code-line { display: flex; padding: 0 12px; white-space: pre; }
+.impact-code-no {
+  flex: 0 0 auto; width: 2.6em; text-align: right; margin-right: 12px;
+  color: #718096; user-select: none;
+}
+.impact-code-text { color: #e2e8f0; }
+.impact-code-line-hl {
+  background: rgba(214, 158, 46, .18); border-left: 3px solid #d69e2e;
+  padding-left: 9px; margin-left: -3px;
+}
+.impact-code-line-hl .impact-code-no { color: #f6c453; font-weight: 700; }
+.impact-code-line-hl .impact-code-text { color: #fdf6e3; }
+/* quote 单行降级展示（拿不到源文件时的兜底，见 render_impact_section.py 说明） */
+.impact-evidence {
+  background: var(--code-bg, #10182b); color: #e2e8f0; border-radius: 0 0 8px 8px;
+  padding: 9px 13px; font-size: 12.5px; overflow-x: auto; margin: 0;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+/* 折叠区统一加 ▸ 箭头指示，跟主报告其它折叠区（issue-fold/dp-fold）一致，
+   修掉「牵连影响」这节此前唯独没有展开箭头的不一致（用户反馈④之一） */
+.impact-needs-human-fold, .impact-merged-details { margin-top: 10px; }
+.impact-needs-human-fold summary, .impact-merged-details summary {
+  cursor: pointer; font-size: 13.5px; font-weight: 600; color: #555; padding: 6px 0;
+  list-style: none; display: flex; align-items: center; gap: 6px;
+}
+.impact-needs-human-fold summary::-webkit-details-marker,
+.impact-merged-details summary::-webkit-details-marker { display: none; }
+.impact-needs-human-fold summary::before,
+.impact-merged-details summary::before {
+  content: "▸"; font-size: 11px; color: var(--accent, #0f766e); transition: transform .15s;
+}
+.impact-needs-human-fold[open] > summary::before,
+.impact-merged-details[open] > summary::before { transform: rotate(90deg); }
+/* 判定为安全的调用点不再逐条/逐组展示（2026-09-02），.impact-safe-fold 这
+   个折叠 class 已经没有任何 HTML 元素在用，改用不带交互的 .impact-safe-note
+   脚注段落——下面这条规则保留，上面折叠相关的 .impact-safe-fold 选择器已
+   随之删除（P3，code-reviewer 复核指出的死 CSS）。 */
+.impact-safe-note { color: #777; font-size: 12.5px; }
+.impact-merged-row { border-top: 1px dashed #e2e2e2; padding: 10px 0; font-size: 14px; }
+.impact-merged-row-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+</style>
+<section class="impact-section"><h2 class="section-title subsection-title">牵连影响：被这次改动波及的调用点</h2><div class="impact-section-note"><p><strong>这一节回答的问题：</strong>这次改动被别的代码调用的那些地方，会不会被改坏。它们和上面「本次代码的问题」一样都是待处理的问题，数字已合并进页面顶部的总数；区别只是这里的问题出在<strong>别处的调用点</strong>，不是这次写的代码。</p><ul class="impact-note-legend"><li><strong>Critical</strong>＝建议关注，这个调用点可能被改坏了</li><li><strong>Major</strong>＝AI 拿不准，需要人看一眼</li><li><strong>Info</strong>＝已排查，确认没影响</li></ul><p><strong>这次的数字：</strong>一共挖到 86 个调用点，其中 5 个建议关注，来自 3 处真正被改动的方法或字段（同一处改动的每个调用方分开列）。</p></div><div class="impact-stats-banner"><span class="impact-stat impact-risk">Critical · 建议关注 5（3 处改动）</span><span class="impact-stat impact-needs-human">Major · 需人工核实 7（6 处改动）</span><span class="impact-stat impact-safe">已排查安全 74 处（不展开）</span></div><div class="impact-group"><h3 class="impact-group-title">波及到：接口层功能（Controller）</h3><div class="impact-risk-list"><div class="impact-card impact-merged-card impact-risk" data-impact-level="RISK" data-fkey="a8eefd093a" data-fid="I4"><div class="impact-card-header"><span class="impact-badge impact-risk">Critical · 有风险</span><span class="impact-index">#4</span><span class="impact-source-tag">方法调用链核对 · 多处调用</span></div><div class="impact-field"><div class="impact-field-label">场景</div><p>方法 OmsGetLabelCmd.getLabelBase64——这 1 处改动被以下 2 个位置调用/引用，逐点判定如下</p></div><details class="impact-merged-details" open="open"><summary>展开查看全部 2 个消费点判定</summary><div class="impact-merged-row"><div class="impact-merged-row-head"><span class="impact-badge impact-risk">Critical · 有风险</span><span>在 LabelApiController.getLabelBase64() 中被调用（接口层功能（Controller））</span></div><div class="impact-code-tab"><span class="impact-code-tab-path">rps-api/src/main/java/io/speedx/rps/api/controller/api/LabelApiController.java</span><span class="impact-code-tab-line">第 170 行</span></div><div class="impact-code-body"><div class="impact-code-line"><span class="impact-code-no">167</span><span class="impact-code-text">            @ApiParam(value = &quot;Provide the api-key&quot;, required = true) @RequestHeader(name = ConstantParameter.API_KEY) String apiKey,</span></div><div class="impact-code-line"><span class="impact-code-no">168</span><span class="impact-code-text">            @PathVariable @ApiParam( required = true) String trackingNumber</span></div><div class="impact-code-line"><span class="impact-code-no">169</span><span class="impact-code-text">    ) throws Exception {</span></div><div class="impact-code-line impact-code-line-hl"><span class="impact-code-no">170</span><span class="impact-code-text">        GetLabelRo getLabelRo = omsGetLabelCmd.getLabelBase64(trackingNumber, apiKey);</span></div><div class="impact-code-line"><span class="impact-code-no">171</span><span class="impact-code-text">        return generateCommonSuccessRespObject(getLabelRo);</span></div><div class="impact-code-line"><span class="impact-code-no">172</span><span class="impact-code-text">    }</span></div><div class="impact-code-line"><span class="impact-code-no">173</span><span class="impact-code-text">&nbsp;</span></div></div><p><span class="impact-field-label">判定依据</span>按题目要求不套用需求预期豁免；调用命中 getLabelBase64(String trackingNumber, String apiKey)，新增的 labelRetentionValidator.validate 位于读取面单之前，LabelApiController.getLabelBase64 未同步调整。</p><p><span class="impact-field-label">会出什么事</span>用户通过 LabelApiController.getLabelBase64 获取被新增保留期限校验拦截的面单时，将无法获得此前可返回的面单 Base64 成功响应。</p><p><span class="impact-field-label">怎么办</span><span class="impact-action">需评估此改动对『方法 OmsGetLabelCmd.getLabelBase64』的影响，建议实际验证消费点行为后再上线</span></p></div><div class="impact-merged-row"><div class="impact-merged-row-head"><span class="impact-badge impact-risk">Critical · 有风险</span><span>在 UspsLabelApiController.getLabelBase64() 中被调用（接口层功能（Controller））</span></div><div class="impact-code-tab"><span class="impact-code-tab-path">rps-api/src/main/java/io/speedx/rps/api/controller/api/UspsLabelApiController.java</span><span class="impact-code-tab-line">第 159 行</span></div><div class="impact-code-body"><div class="impact-code-line"><span class="impact-code-no">156</span><span class="impact-code-text">            @ApiParam(value = &quot;Provide the api-key&quot;, required = true) @RequestHeader(name = ConstantParameter.API_KEY) String apiKey,</span></div><div class="impact-code-line"><span class="impact-code-no">157</span><span class="impact-code-text">            @PathVariable @ApiParam(required = true) String trackingNumber</span></div><div class="impact-code-line"><span class="impact-code-no">158</span><span class="impact-code-text">    ) throws Exception {</span></div><div class="impact-code-line impact-code-line-hl"><span class="impact-code-no">159</span><span class="impact-code-text">        return generateCommonSuccessRespObject(omsGetLabelCmd.getLabelBase64(trackingNumber, apiKey));</span></div><div class="impact-code-line"><span class="impact-code-no">160</span><span class="impact-code-text">    }</span></div><div class="impact-code-line"><span class="impact-code-no">161</span><span class="impact-code-text">&nbsp;</span></div><div class="impact-code-line"><span class="impact-code-no">162</span><span class="impact-code-text">    @ApiOperation(</span></div></div><p><span class="impact-field-label">判定依据</span>按题目要求不套用需求预期豁免；调用命中 getLabelBase64(String trackingNumber, String apiKey)，新增的 labelRetentionValidator.validate 位于读取面单之前，UspsLabelApiController.getLabelBase64 未同步调整。</p><p><span class="impact-field-label">会出什么事</span>用户通过 UspsLabelApiController.getLabelBase64 获取被新增保留期限校验拦截的面单时，将无法获得此前可返回的面单 Base64 成功响应。</p><p><span class="impact-field-label">怎么办</span><span class="impact-action">需评估此改动对『方法 OmsGetLabelCmd.getLabelBase64』的影响，建议实际验证消费点行为后再上线</span></p></div></details></div><div class="impact-card impact-risk" data-impact-level="RISK" data-fkey="dfc53b7690" data-fid="I6"><div class="impact-card-header"><span class="impact-badge impact-risk">Critical · 有风险</span><span class="impact-index">#6</span><span class="impact-source-tag">方法调用链核对</span></div><div class="impact-field"><div class="impact-field-label">场景</div><p>方法 OmsGetLabelCmd.getLabelBase64V2，在 LabelApiController.getLabelBase64V2() 中被调用（接口层功能（Controller））</p></div><div class="impact-field"><div class="impact-field-label">代码现状</div><div class="impact-code-tab"><span class="impact-code-tab-path">rps-api/src/main/java/io/speedx/rps/api/controller/api/LabelApiController.java</span><span class="impact-code-tab-line">第 184 行</span></div><div class="impact-code-body"><div class="impact-code-line"><span class="impact-code-no">181</span><span class="impact-code-text">            @ApiParam(name = &quot;get label form&quot;, required = true) @RequestBody @Valid GetLabelV2Form form,</span></div><div class="impact-code-line"><span class="impact-code-no">182</span><span class="impact-code-text">            HttpServletRequest request</span></div><div class="impact-code-line"><span class="impact-code-no">183</span><span class="impact-code-text">    ) throws Exception {</span></div><div class="impact-code-line impact-code-line-hl"><span class="impact-code-no">184</span><span class="impact-code-text">        GetLabelV2Ro getLabelRo = omsGetLabelCmd.getLabelBase64V2(form, apiKey);</span></div><div class="impact-code-line"><span class="impact-code-no">185</span><span class="impact-code-text">        return generateCommonSuccessRespObject(getLabelRo);</span></div><div class="impact-code-line"><span class="impact-code-no">186</span><span class="impact-code-text">    }</span></div><div class="impact-code-line"><span class="impact-code-no">187</span><span class="impact-code-text">&nbsp;</span></div></div></div><div class="impact-field"><div class="impact-field-label">判定依据</div><p>consumer_in_diff=false，消费点未同步调整；按题目要求不套用需求预期豁免，仅依据新增校验发生在标签返回之前判定，不推定具体保留期限或实际受限标签数量。</p></div><div class="impact-field"><div class="impact-field-label">会出什么事</div><p>调用 /get-label-base64/v2 获取原本可读取的标签时，若新增的 labelRetentionValidator.validate 校验不通过，请求将抛出异常而不再返回标签 base64 成功响应。</p></div><div class="impact-field"><div class="impact-field-label">怎么办</div><p class="impact-action">需评估此改动对『方法 OmsGetLabelCmd.getLabelBase64V2』的影响，建议实际验证消费点行为后再上线</p></div></div></div><p class="impact-safe-note">另有 1 处已排查判定安全，不在此列出；完整判定记录见同目录下的 <a href="impact_judgements.json" target="_blank">impact_judgements.json</a>（构建产物原始数据）。</p></div><div class="impact-group"><h3 class="impact-group-title">波及到：未归类</h3><div class="impact-risk-list"><div class="impact-card impact-merged-card impact-risk" data-impact-level="RISK" data-fkey="d1b72e9d72" data-fid="I49"><div class="impact-card-header"><span class="impact-badge impact-risk">Critical · 有风险</span><span class="impact-index">#49</span><span class="impact-source-tag">常量引用核对 · 多处调用</span></div><div class="impact-field"><div class="impact-field-label">场景</div><p>常量 MAPPER（RpsKafkaJson）——这 1 处改动被以下 2 个位置调用/引用，逐点判定如下</p></div><details class="impact-merged-details" open="open"><summary>展开查看全部 2 个消费点判定</summary><div class="impact-merged-row"><div class="impact-merged-row-head"><span class="impact-badge impact-risk">Critical · 有风险</span><span>在 RpsKafkaDispatcher.dispatch() 中被引用（未归类）</span></div><div class="impact-code-tab"><span class="impact-code-tab-path">rps-service/src/main/java/io/speedx/rps/service/kafka/consumer/RpsKafkaDispatcher.java</span><span class="impact-code-tab-line">第 62 行</span></div><div class="impact-code-body"><div class="impact-code-line"><span class="impact-code-no">59</span><span class="impact-code-text">            }</span></div><div class="impact-code-line"><span class="impact-code-no">60</span><span class="impact-code-text">            T msg;</span></div><div class="impact-code-line"><span class="impact-code-no">61</span><span class="impact-code-text">            try {</span></div><div class="impact-code-line impact-code-line-hl"><span class="impact-code-no">62</span><span class="impact-code-text">                msg = RpsKafkaJson.MAPPER.readValue(record.value(), handler.messageType());</span></div><div class="impact-code-line"><span class="impact-code-no">63</span><span class="impact-code-text">            } catch (Exception e) {</span></div><div class="impact-code-line"><span class="impact-code-no">64</span><span class="impact-code-text">                onParseFailure(handler, record, e);</span></div><div class="impact-code-line"><span class="impact-code-no">65</span><span class="impact-code-text">                return;</span></div></div><p><span class="impact-field-label">判定依据</span>consumer_in_diff=false；MAPPER 明确关闭 FAIL_ON_UNKNOWN_PROPERTIES，直接改变消息解析的接受范围，所附需求未描述该解析语义变更。</p><p><span class="impact-field-label">会出什么事</span>RpsKafkaDispatcher.dispatch 解析含未知字段的 Kafka 消息时会静默丢弃这些字段，通过 handler.accept 后交给 handler.handle，而不会因未知字段进入 onParseFailure。</p><p><span class="impact-field-label">怎么办</span><span class="impact-action">需评估此改动对『常量 MAPPER（RpsKafkaJson）』的影响，建议实际验证消费点行为后再上线</span></p></div><div class="impact-merged-row"><div class="impact-merged-row-head"><span class="impact-badge impact-risk">Critical · 有风险</span><span>在 RpsKafkaHandler.process() 中被引用（未归类）</span></div><div class="impact-code-tab"><span class="impact-code-tab-path">rps-service/src/main/java/io/speedx/rps/service/kafka/consumer/RpsKafkaHandler.java</span><span class="impact-code-tab-line">第 64 行</span></div><div class="impact-code-body"><div class="impact-code-line"><span class="impact-code-no">61</span><span class="impact-code-text">     */</span></div><div class="impact-code-line"><span class="impact-code-no">62</span><span class="impact-code-text">    @Override</span></div><div class="impact-code-line"><span class="impact-code-no">63</span><span class="impact-code-text">    default void process(PushLogDto pushLog, String paramJson) throws Exception {</span></div><div class="impact-code-line impact-code-line-hl"><span class="impact-code-no">64</span><span class="impact-code-text">        handle(RpsKafkaJson.MAPPER.readValue(pushLog.getBusinessData(), messageType()));</span></div><div class="impact-code-line"><span class="impact-code-no">65</span><span class="impact-code-text">    }</span></div><div class="impact-code-line"><span class="impact-code-no">66</span><span class="impact-code-text">&nbsp;</span></div><div class="impact-code-line"><span class="impact-code-no">67</span><span class="impact-code-text">    @Override</span></div></div><p><span class="impact-field-label">判定依据</span>consumer_in_diff=false；重试入口直接使用关闭 FAIL_ON_UNKNOWN_PROPERTIES 的 MAPPER，所附需求未描述该解析语义变更。</p><p><span class="impact-field-label">会出什么事</span>RpsKafkaHandler.process 重试含未知字段的 businessData 时会忽略这些字段并调用 handle，不会因未知字段抛出解析异常交由通用框架计次重试。</p><p><span class="impact-field-label">怎么办</span><span class="impact-action">需评估此改动对『常量 MAPPER（RpsKafkaJson）』的影响，建议实际验证消费点行为后再上线</span></p></div></details></div></div><details class="impact-needs-human-fold" open="open"><summary>Major · 需人工核实 · 6 处</summary><div class="impact-card impact-merged-card impact-needs-human" data-impact-level="NEEDS_HUMAN" data-fkey="ad384b1c74" data-fid="I33"><div class="impact-card-header"><span class="impact-badge impact-needs-human">Major · 需人工核实</span><span class="impact-index">#33</span><span class="impact-source-tag">字段对账 · 多处调用</span></div><div class="impact-field"><div class="impact-field-label">场景</div><p>字段 retryType（RpsKafkaConsumerEnum）——这 1 处改动被以下 2 个位置调用/引用，逐点判定如下</p></div><details class="impact-merged-details"><summary>展开查看全部 2 个消费点判定</summary><details class="impact-needs-human-fold" open="open"><summary>Major · 需人工核实 · 1 处</summary><div class="impact-merged-row"><div class="impact-merged-row-head"><span class="impact-badge impact-needs-human">Major · 需人工核实</span><span>在 RpsKafkaListenerRegistrar.checkRetryBean() 中被读取（未归类）</span></div><div class="impact-code-tab"><span class="impact-code-tab-path">rps-api/src/main/java/io/speedx/rps/api/config/kafka/RpsKafkaListenerRegistrar.java</span><span class="impact-code-tab-line">第 139 行</span></div><div class="impact-code-body"><div class="impact-code-line"><span class="impact-code-no">136</span><span class="impact-code-text">        }</span></div><div class="impact-code-line"><span class="impact-code-no">137</span><span class="impact-code-text">        Object bean;</span></div><div class="impact-code-line"><span class="impact-code-no">138</span><span class="impact-code-text">        try {</span></div><div class="impact-code-line impact-code-line-hl"><span class="impact-code-no">139</span><span class="impact-code-text">            bean = beanFactory.getBean(retryType.getBeanName());</span></div><div class="impact-code-line"><span class="impact-code-no">140</span><span class="impact-code-text">        } catch (BeansException e) {</span></div><div class="impact-code-line"><span class="impact-code-no">141</span><span class="impact-code-text">            throw new IllegalStateException(&quot;Retry bean &#x27;&quot; + retryType.getBeanName() + &quot;&#x27; of &quot; + retryType</span></div><div class="impact-code-line"><span class="impact-code-no">142</span><span class="impact-code-text">                    + &quot; not found for consumer &quot; + consumer, e);</span></div></div><p><span class="impact-field-label">判定依据</span>LABEL_TRACK_END 的 retryType 为非空的 RPS_KAFKA_LABEL_TRACK_END，将触发按名称查找 bean 及实例一致性校验；需确认运行时 retryType.getBeanName() 对应的 bean 是否存在且与 handler 为同一实例。给定代码未提供该 bean 的注册信息，无法确定启动校验是否通过。</p><p><span class="impact-field-label">会出什么事</span>（未说明业务后果）</p><p><span class="impact-field-label">怎么办</span><span class="impact-action">需人工核实：判定依据里的假设是否成立</span></p></div></details><p class="impact-safe-note">另有 1 处已排查判定安全，不在此列出；完整判定记录见同目录下的 <a href="impact_judgements.json" target="_blank">impact_judgements.json</a>（构建产物原始数据）。</p></details></div><div class="impact-card impact-needs-human" data-impact-level="NEEDS_HUMAN" data-fkey="9631148200" data-fid="I34"><div class="impact-card-header"><span class="impact-badge impact-needs-human">Major · 需人工核实</span><span class="impact-index">#34</span><span class="impact-source-tag">字段对账</span></div><div class="impact-field"><div class="impact-field-label">场景</div><p>字段 query（LabelRetentionConfig），在 LabelRetentionValidator.validate() 中被读取（未归类）</p></div><div class="impact-field"><div class="impact-field-label">代码现状</div><div class="impact-code-tab"><span class="impact-code-tab-path">rps-service/src/main/java/io/speedx/rps/service/cmd/oms/validator/LabelRetentionValidator.java</span><span class="impact-code-tab-line">第 40 行</span></div><div class="impact-code-body"><div class="impact-code-line"><span class="impact-code-no">37</span><span class="impact-code-text">            return;</span></div><div class="impact-code-line"><span class="impact-code-no">38</span><span class="impact-code-text">        }</span></div><div class="impact-code-line"><span class="impact-code-no">39</span><span class="impact-code-text">        long now = System.currentTimeMillis();</span></div><div class="impact-code-line impact-code-line-hl"><span class="impact-code-no">40</span><span class="impact-code-text">        if (exceeded(now, age.getCreatedAt(), labelRetentionConfig.getQuery().getMaxAgeDays())</span></div><div class="impact-code-line"><span class="impact-code-no">41</span><span class="impact-code-text">                || exceeded(now, age.getTrackEndAt(), labelRetentionConfig.getTrackEnd().getBlockDays())) {</span></div><div class="impact-code-line"><span class="impact-code-no">42</span><span class="impact-code-text">            throw new RRException(&quot;Label is no longer available.&quot;, ResponseCode.LABEL_STATUS_ERROR);</span></div><div class="impact-code-line"><span class="impact-code-no">43</span><span class="impact-code-text">        }</span></div></div></div><div class="impact-field"><div class="impact-field-label">判定依据</div><p>query.maxAgeDays 的代码默认值为 120，但可被 Nacos 配置覆盖；需确认 rps.label.query.max-age-days 的实际生效值及 age.getCreatedAt() 对应的数据分布，才能确定 validate 是否会因创建时间限制而拒绝获取面单。</p></div><div class="impact-field"><div class="impact-field-label">会出什么事</div><p>（未说明业务后果）</p></div><div class="impact-field"><div class="impact-field-label">怎么办</div><p class="impact-action">需人工核实：判定依据里的假设是否成立</p></div></div><div class="impact-card impact-merged-card impact-needs-human" data-impact-level="NEEDS_HUMAN" data-fkey="7708fcb616" data-fid="I35"><div class="impact-card-header"><span class="impact-badge impact-needs-human">Major · 需人工核实</span><span class="impact-index">#35</span><span class="impact-source-tag">字段对账 · 同名归并</span></div><div class="impact-field"><div class="impact-field-label">场景</div><p>字段 trackEnd（2 个同名候选类）——该符号名在多个类中重复声明，无法确定某条消费具体对应哪一个，候选类：LabelRetentionConfig、TrkEventCreatedMsg</p></div><details class="impact-merged-details"><summary>展开查看全部 2 个消费点判定</summary><details class="impact-needs-human-fold" open="open"><summary>Major · 需人工核实 · 1 处</summary><div class="impact-merged-row"><div class="impact-merged-row-head"><span class="impact-badge impact-needs-human">Major · 需人工核实</span><span>在 LabelRetentionValidator.validate() 中被读取（未归类）</span></div><div class="impact-code-tab"><span class="impact-code-tab-path">rps-service/src/main/java/io/speedx/rps/service/cmd/oms/validator/LabelRetentionValidator.java</span><span class="impact-code-tab-line">第 41 行</span></div><div class="impact-code-body"><div class="impact-code-line"><span class="impact-code-no">38</span><span class="impact-code-text">        }</span></div><div class="impact-code-line"><span class="impact-code-no">39</span><span class="impact-code-text">        long now = System.currentTimeMillis();</span></div><div class="impact-code-line"><span class="impact-code-no">40</span><span class="impact-code-text">        if (exceeded(now, age.getCreatedAt(), labelRetentionConfig.getQuery().getMaxAgeDays())</span></div><div class="impact-code-line impact-code-line-hl"><span class="impact-code-no">41</span><span class="impact-code-text">                || exceeded(now, age.getTrackEndAt(), labelRetentionConfig.getTrackEnd().getBlockDays())) {</span></div><div class="impact-code-line"><span class="impact-code-no">42</span><span class="impact-code-text">            throw new RRException(&quot;Label is no longer available.&quot;, ResponseCode.LABEL_STATUS_ERROR);</span></div><div class="impact-code-line"><span class="impact-code-no">43</span><span class="impact-code-text">        }</span></div><div class="impact-code-line"><span class="impact-code-no">44</span><span class="impact-code-text">    }</span></div></div><p><span class="impact-field-label">判定依据</span>此处引用 LabelRetentionConfig.trackEnd。是否因闭环时间限制而拒绝获取面单，依赖 Nacos 中 rps.label.track-end.block-days 的实际生效值；声明中的默认值为 30，但配置允许覆盖，需确认实际配置。</p><p><span class="impact-field-label">会出什么事</span>（未说明业务后果）</p><p><span class="impact-field-label">怎么办</span><span class="impact-action">需人工核实：判定依据里的假设是否成立</span></p></div></details><p class="impact-safe-note">另有 1 处已排查判定安全，不在此列出；完整判定记录见同目录下的 <a href="impact_judgements.json" target="_blank">impact_judgements.json</a>（构建产物原始数据）。</p></details></div><div class="impact-card impact-needs-human" data-impact-level="NEEDS_HUMAN" data-fkey="e3a473ba47" data-fid="I36"><div class="impact-card-header"><span class="impact-badge impact-needs-human">Major · 需人工核实</span><span class="impact-index">#36</span><span class="impact-source-tag">字段对账</span></div><div class="impact-field"><div class="impact-field-label">场景</div><p>字段 createdAt（LabelAgeDto），在 LabelRetentionValidator.validate() 中被读取（未归类）</p></div><div class="impact-field"><div class="impact-field-label">代码现状</div><div class="impact-code-tab"><span class="impact-code-tab-path">rps-service/src/main/java/io/speedx/rps/service/cmd/oms/validator/LabelRetentionValidator.java</span><span class="impact-code-tab-line">第 40 行</span></div><div class="impact-code-body"><div class="impact-code-line"><span class="impact-code-no">37</span><span class="impact-code-text">            return;</span></div><div class="impact-code-line"><span class="impact-code-no">38</span><span class="impact-code-text">        }</span></div><div class="impact-code-line"><span class="impact-code-no">39</span><span class="impact-code-text">        long now = System.currentTimeMillis();</span></div><div class="impact-code-line impact-code-line-hl"><span class="impact-code-no">40</span><span class="impact-code-text">        if (exceeded(now, age.getCreatedAt(), labelRetentionConfig.getQuery().getMaxAgeDays())</span></div><div class="impact-code-line"><span class="impact-code-no">41</span><span class="impact-code-text">                || exceeded(now, age.getTrackEndAt(), labelRetentionConfig.getTrackEnd().getBlockDays())) {</span></div><div class="impact-code-line"><span class="impact-code-no">42</span><span class="impact-code-text">            throw new RRException(&quot;Label is no longer available.&quot;, ResponseCode.LABEL_STATUS_ERROR);</span></div><div class="impact-code-line"><span class="impact-code-no">43</span><span class="impact-code-text">        }</span></div></div></div><div class="impact-field"><div class="impact-field-label">判定依据</div><p>createdAt 被用于面单创建时长校验；是否触发拒绝访问，依赖 labelRetentionConfig.getQuery().getMaxAgeDays() 的运行时配置以及 rpsLabelExtDao.findLabelAge(labelId) 返回的实际 createdAt，给定材料无法确认这些场外真值。</p></div><div class="impact-field"><div class="impact-field-label">会出什么事</div><p>（未说明业务后果）</p></div><div class="impact-field"><div class="impact-field-label">怎么办</div><p class="impact-action">需人工核实：判定依据里的假设是否成立</p></div></div><div class="impact-card impact-merged-card impact-needs-human" data-impact-level="NEEDS_HUMAN" data-fkey="c7cf098c20" data-fid="I37"><div class="impact-card-header"><span class="impact-badge impact-needs-human">Major · 需人工核实</span><span class="impact-index">#37</span><span class="impact-source-tag">字段对账 · 同名归并</span></div><div class="impact-field"><div class="impact-field-label">场景</div><p>字段 trackEndAt（2 个同名候选类）——该符号名在多个类中重复声明，无法确定某条消费具体对应哪一个，候选类：LabelAgeDto、RpsLabelExt</p></div><details class="impact-merged-details"><summary>展开查看全部 2 个消费点判定</summary><details class="impact-needs-human-fold" open="open"><summary>Major · 需人工核实 · 1 处</summary><div class="impact-merged-row"><div class="impact-merged-row-head"><span class="impact-badge impact-needs-human">Major · 需人工核实</span><span>在 LabelRetentionValidator.validate() 中被读取（未归类）</span></div><div class="impact-code-tab"><span class="impact-code-tab-path">rps-service/src/main/java/io/speedx/rps/service/cmd/oms/validator/LabelRetentionValidator.java</span><span class="impact-code-tab-line">第 41 行</span></div><div class="impact-code-body"><div class="impact-code-line"><span class="impact-code-no">38</span><span class="impact-code-text">        }</span></div><div class="impact-code-line"><span class="impact-code-no">39</span><span class="impact-code-text">        long now = System.currentTimeMillis();</span></div><div class="impact-code-line"><span class="impact-code-no">40</span><span class="impact-code-text">        if (exceeded(now, age.getCreatedAt(), labelRetentionConfig.getQuery().getMaxAgeDays())</span></div><div class="impact-code-line impact-code-line-hl"><span class="impact-code-no">41</span><span class="impact-code-text">                || exceeded(now, age.getTrackEndAt(), labelRetentionConfig.getTrackEnd().getBlockDays())) {</span></div><div class="impact-code-line"><span class="impact-code-no">42</span><span class="impact-code-text">            throw new RRException(&quot;Label is no longer available.&quot;, ResponseCode.LABEL_STATUS_ERROR);</span></div><div class="impact-code-line"><span class="impact-code-no">43</span><span class="impact-code-text">        }</span></div><div class="impact-code-line"><span class="impact-code-no">44</span><span class="impact-code-text">    }</span></div></div><p><span class="impact-field-label">判定依据</span>此处读取的是 LabelAgeDto.trackEndAt。是否因新增闭环时间而拒绝面单访问，依赖 labelRetentionConfig.getTrackEnd().getBlockDays() 的实际配置及 findLabelAge 返回的闭环时间；给定材料未提供这些真值，也未提供 exceeded 对 null 和时间边界的处理，需人工确认。</p><p><span class="impact-field-label">会出什么事</span>（未说明业务后果）</p><p><span class="impact-field-label">怎么办</span><span class="impact-action">需人工核实：判定依据里的假设是否成立</span></p></div></details><p class="impact-safe-note">另有 1 处已排查判定安全，不在此列出；完整判定记录见同目录下的 <a href="impact_judgements.json" target="_blank">impact_judgements.json</a>（构建产物原始数据）。</p></details></div><div class="impact-card impact-merged-card impact-needs-human" data-impact-level="NEEDS_HUMAN" data-fkey="7cd1b8ac8f" data-fid="I40"><div class="impact-card-header"><span class="impact-badge impact-needs-human">Major · 需人工核实</span><span class="impact-index">#40</span><span class="impact-source-tag">字段对账 · 同名归并</span></div><div class="impact-field"><div class="impact-field-label">场景</div><p>字段 orgId（3 个同名候选类）——该符号名在多个类中重复声明，无法确定某条消费具体对应哪一个，候选类：LabelKeyDto、RpsLabelExt、TrkEventCreatedMsg</p></div><details class="impact-merged-details"><summary>展开查看全部 4 个消费点判定</summary><details class="impact-needs-human-fold" open="open"><summary>Major · 需人工核实 · 2 处</summary><div class="impact-merged-row"><div class="impact-merged-row-head"><span class="impact-badge impact-needs-human">Major · 需人工核实</span><span>在 LabelTrackEndKafkaHandler.handle() 中被读取（未归类）</span></div><div class="impact-code-tab"><span class="impact-code-tab-path">rps-service/src/main/java/io/speedx/rps/service/kafka/consumer/trk/LabelTrackEndKafkaHandler.java</span><span class="impact-code-tab-line">第 57 行</span></div><div class="impact-code-body"><div class="impact-code-line"><span class="impact-code-no">54</span><span class="impact-code-text">&nbsp;</span></div><div class="impact-code-line"><span class="impact-code-no">55</span><span class="impact-code-text">    @Override</span></div><div class="impact-code-line"><span class="impact-code-no">56</span><span class="impact-code-text">    public void handle(TrkEventCreatedMsg msg) {</span></div><div class="impact-code-line impact-code-line-hl"><span class="impact-code-no">57</span><span class="impact-code-text">        List&lt;LabelKeyDto&gt; labels = findLabels(msg.getTrackingNo(), msg.getOrgId());</span></div><div class="impact-code-line"><span class="impact-code-no">58</span><span class="impact-code-text">        if (labels.isEmpty()) {</span></div><div class="impact-code-line"><span class="impact-code-no">59</span><span class="impact-code-text">            log.debug(&quot;track end ignored, not an RPS label: trackingNo={} orgId={}&quot;, msg.getTrackingNo(), msg.getOrgId());</span></div><div class="impact-code-line"><span class="impact-code-no">60</span><span class="impact-code-text">            return;</span></div></div><p><span class="impact-field-label">判定依据</span>此处引用 TrkEventCreatedMsg.orgId，字段注释明确允许缺省。需确认实际消息是否缺省 orgId，以及 findLabels 对 null 的查询处理；给定代码未展示 findLabels，无法确定缺省时是否会遗漏或跨 orgId 匹配面单。</p><p><span class="impact-field-label">会出什么事</span>（未说明业务后果）</p><p><span class="impact-field-label">怎么办</span><span class="impact-action">需人工核实：判定依据里的假设是否成立</span></p></div><div class="impact-merged-row"><div class="impact-merged-row-head"><span class="impact-badge impact-needs-human">Major · 需人工核实</span><span>在 LabelTrackEndKafkaHandler.recordTrackEnd() 中被读取（未归类）</span></div><div class="impact-code-tab"><span class="impact-code-tab-path">rps-service/src/main/java/io/speedx/rps/service/kafka/consumer/trk/LabelTrackEndKafkaHandler.java</span><span class="impact-code-tab-line">第 78 行</span></div><div class="impact-code-body"><div class="impact-code-line"><span class="impact-code-no">75</span><span class="impact-code-text">            ext = new RpsLabelExt();</span></div><div class="impact-code-line"><span class="impact-code-no">76</span><span class="impact-code-text">            ext.setLabelId(label.getId());</span></div><div class="impact-code-line"><span class="impact-code-no">77</span><span class="impact-code-text">            ext.setTrackingNumber(label.getTrackingNumber());</span></div><div class="impact-code-line impact-code-line-hl"><span class="impact-code-no">78</span><span class="impact-code-text">            ext.setOrgId(label.getOrgId());</span></div><div class="impact-code-line"><span class="impact-code-no">79</span><span class="impact-code-text">        }</span></div><div class="impact-code-line"><span class="impact-code-no">80</span><span class="impact-code-text">        ext.setTrackEndAt(trackEndAt);</span></div><div class="impact-code-line"><span class="impact-code-no">81</span><span class="impact-code-text">        ext.setTrackEndEventCode(eventCode);</span></div></div><p><span class="impact-field-label">判定依据</span>此处将 LabelKeyDto.orgId 写入 RpsLabelExt.orgId，后者声明 nullable = false。需确认 findLabels 返回的 LabelKeyDto.orgId 是否始终非空；给定材料未提供其赋值逻辑及 rps_label.org_id 的非空约束或实际数据分布，无法确认新增记录能否满足非空要求。</p><p><span class="impact-field-label">会出什么事</span>（未说明业务后果）</p><p><span class="impact-field-label">怎么办</span><span class="impact-action">需人工核实：判定依据里的假设是否成立</span></p></div></details><p class="impact-safe-note">另有 2 处已排查判定安全，不在此列出；完整判定记录见同目录下的 <a href="impact_judgements.json" target="_blank">impact_judgements.json</a>（构建产物原始数据）。</p></details></div></details><p class="impact-safe-note">另有 39 处已排查判定安全，不在此列出；完整判定记录见同目录下的 <a href="impact_judgements.json" target="_blank">impact_judgements.json</a>（构建产物原始数据）。</p></div></section><section class="endpoint-coverage"><details class="ec-details" open="open"><summary class="ec-summary">附录：接口权限核对（审查给出过结论的 3 个接口：0 个有风险、3 个没敢下结论、0 个没问题）</summary><p class="ec-note">这张表把各段审查对「接口权限」的结论逐个接口汇总；被删除的接口只会标「没问题」，没有处理动作。有风险的接口已经列在上面的问题列表里，这里只是对账备查。</p><p class="ec-note ec-note-warn">其中 <strong>3 个接口所有分片都没敢下结论</strong>（多为该接口实现没进本次改动、AI 看不到完整代码）。这几个接口的权限问题<strong>不会</strong>出现在上面的问题列表里，需要人工过一遍。</p><div class="ec-table-wrap"><table class="ec-table"><thead><tr><th>方法</th><th>接口</th><th>结论</th><th>依据</th></tr></thead><tbody><tr class="ec-pending"><td class="ec-method">GET</td><td class="ec-path"><code>/label/get-label-base64/pdf/{trackingNumber}</code></td><td class="ec-verdict"><span class="ec-badge ec-pending">没敢下结论</span></td><td class="ec-reason">实现未在本段 diff 内，无法断言权限。</td></tr><tr class="ec-pending"><td class="ec-method">POST</td><td class="ec-path"><code>/label/get-label-base64/v2</code></td><td class="ec-verdict"><span class="ec-badge ec-pending">没敢下结论</span></td><td class="ec-reason">实现未在本段 diff 内，无法断言权限。</td></tr><tr class="ec-pending"><td class="ec-method">GET</td><td class="ec-path"><code>/label/get-label-by-customer-ref-id/{customerRefId}</code></td><td class="ec-verdict"><span class="ec-badge ec-pending">没敢下结论</span></td><td class="ec-reason">实现未在本段 diff 内，无法断言权限。</td></tr></tbody></table></div></details></section>
+    </div>
+
+    <div id="panel-dp" class="report-panel" role="tabpanel" aria-labelledby="tab-dp">
+      <div class="dp-shell"><div class="dp-header">
+  <h1>数据权限分析报告</h1>
+  <p class="subtitle">AI Code Review · 接口级别数据权限审计</p>
+  <div class="meta-row"><div class="meta-item">项目 <strong>rps</strong></div><div class="meta-item">涉及接口路径（自动汇总） <strong>LabelTrackEndKafkaHandler.handle(TrkEventCreatedMsg msg)</strong></div><div class="meta-item">报告日期 <strong>2026-12-16 18:19:38</strong></div><div class="meta-item">涉及角色标签 <strong>见 role_data / findings</strong></div></div>
+</div>
+
+<div class="dp-body">
+
+  <div class="dp-stats">
+    
+  <div class="summary-grid">
+    <div class="summary-card critical"><div class="count">0</div><div class="label">Critical</div></div>
+    <div class="summary-card high"><div class="count">1</div><div class="label">Major</div></div>
+    <div class="summary-card medium"><div class="count">0</div><div class="label">Minor</div></div>
+    <div class="summary-card info"><div class="count">0</div><div class="label">Info</div></div>
+  </div>
+  <p style="margin:8px 0 0;font-size:.8rem;color:#718096;">Total 1 条权限类问题 · 涉及 1 个接口（已解析路径）</p>
+
+  </div>
+
+  <div class="dp-section">
+    <div class="dp-section-title">角色权限定义</div>
+    <div class="dp-roles"><div class="role-box"><div class="role-icon">&#128100;</div><div class="role-info"><h3>项目级环境事实（审查时须知）</h3><div class="role-md">- 写法类型：按路径的凭证拦截器（无权限码注解）。<br/>
+- 凭证拦截器 <code>InnerApiKeyInterceptor</code> 覆盖路径：/admin/<strong>、/web/subscriber/</strong>、/address-validation/internal/<strong>、/redis/</strong>、/serial-number/<strong>、/test/api/</strong>、/zip-code-info/<strong>、/zip-code-matrix/</strong>、/zone-table/<strong>、/label/internal/</strong>；新接口落在这些路径之外要提示。<br/>
+- 本基准不含角色定义：角色名只从代码字面据实引用，不要臆造；下方通用定义只作背景，不是本系统权限码体系的权威。<br/>
+<br/>
+- <strong>driver</strong>：司机；仅自身用户与当前路线/包裹相关数据。<br/>
+- <strong>driver-leader / fleet leader</strong>：车队队长；仅本 <code>fleetId</code> 范围内数据。<br/>
+- <strong>operator / dispatcher</strong>：运营/调度；按 <code>facilityCode</code>、DSP 等约定收敛列表与详情。<br/>
+- <strong>admin</strong>：管理员；可访问全量（若代码中另有细分需写明）。<br/>
+<br/>
+<br/>
+- 管理端接口通常需 <code>@PreAuthorize</code> 或项目统一 <code>AuthUtil</code> 校验。<br/>
+- 列表/导出须注入当前用户的数据范围（如 <code>fleetId</code>、<code>dspId</code>），禁止仅靠前端传参筛选。<br/>
+<br/>
+<br/>
+- 运行时配置以 Nacos 配置中心为准，本地 application.yml 的开关值不代表生产实际值。<br/>
+- 各服务大量使用自带池化的 starter（IBM MQ / Druid / Lettuce / Kafka）；自定义 @Primary 基础设施 Bean 会使 starter 自动装配让位，池化/缓存包装随之失效。<br/>
+- 海关链路（ACAS/AMS/ABI）存在 MAWB→数千小包的批量放大特征（一次 MAWB 级操作可触发 4000+ 次逐条发送），发送路径上任何 per-call 开销都会被放大三个数量级。</div></div></div></div>
+  </div>
+
+  <div class="dp-gate"></div>
+
+  <div class="dp-section">
+    <div class="dp-section-title">接口权限审计总览</div>
+    <div class="table-wrap"><table class="dp-audit"><thead><tr><th>方法</th><th>路径</th><th>Service 方法</th><th>权限校验</th><th>数据范围</th><th>风险</th><th>问题描述</th></tr></thead><tbody><tr class="row-major"><td style='white-space:nowrap;vertical-align:middle;'><span class="badge badge-service" style="background:#718096;color:#fff;font-size:.75rem;">Java 方法</span></td><td style='min-width:120px;'><code style="font-size:.82rem;word-break:break-all;">LabelTrackEndKafkaHandler.handle(TrkEventCreatedMsg msg)</code></td><td style='min-width:160px;'><code style="font-size:.82rem;">handle(TrkEventCreatedMsg msg)</code></td><td style='white-space:nowrap;'><span style="color:#dd6b20;">待复核</span></td><td style='min-width:140px;font-size:.85rem;'><span style="font-size:.85rem;">orgId 为 null 时，findLabels 返回 trackingNo 对应的所有面单，handle 遍历并写入各自的闭环时间和事件码。</span></td><td style='white-space:nowrap;'><div class="risk-zh">跨客户数据修改风险（依赖业务假设）</div><div style="margin-top:6px;"><span class="badge badge-high">HIGH</span></div></td><td style='min-width:220px;'><ul class="issue-list"><li>原因：LabelTrackEndKafkaHandler.findLabels 在 orgId 缺失时，仅凭 trackingNo 查询所有客户的面单，handle 随后对全部查询结果调用 recordTrackEnd，没有确认闭环消息实际属于哪个 orgId</li><li>注释已明确该查询可能命中多个 org 的面单</li><li>影响：依赖业务假设：不同 orgId 下相同 trackingNo 的面单并不必然属于同一次运输</li><li>此时，一条合法但未携带 orgId 的闭环消息即可修改其他客户面单的 trackEndAt 和 trackEndEventCode，污染用于取面单拦截的数据，可能使无关客户的面单被错误限制获取</li><li>该入口是 Kafka 消费方法，未提供对应 HTTP 映射</li></ul></td></tr></tbody></table></div>
+  </div>
+
+  
+
+  <div class="dp-section">
+    <div class="dp-section-title">端点详情</div>
+    <div class="dp-folds"><details class="issue-fold"><summary>SERVICE LabelTrackEndKafkaHandler.handle(TrkEventCreatedMsg msg)</summary><div class="issue-fold-body">
+  <div class="issue-card">
+    <div class="issue-header">
+      <span class="badge high">High</span>
+      <span class="method-badge">SERVICE</span>
+      <span class="endpoint">LabelTrackEndKafkaHandler.handle(TrkEventCreatedMsg msg)</span>
+    </div>
+    <div class="issue-body">
+      <div class="section-title">问题描述</div>
+      <p class="loc-hint">关联位置：<code>rps-service/src/main/java/io/speedx/rps/service/kafka/consumer/trk/LabelTrackEndKafkaHandler.java L90-91</code></p>
+      <p class="desc">1.
+LabelTrackEndKafkaHandler.findLabels 在 orgId 缺失时，仅凭 trackingNo 查询所有客户的面单，handle 随后对全部查询结果调用 recordTrackEnd，没有确认闭环消息实际属于哪个 orgId。注释已明确该查询可能命中多个 org 的面单。</p>
+      
+      <div class="two-col">
+        <div class="impact-box">
+          <h4>安全影响</h4>
+          <p>依赖业务假设：不同 orgId 下相同 trackingNo 的面单并不必然属于同一次运输。此时，一条合法但未携带 orgId 的闭环消息即可修改其他客户面单的 trackEndAt 和 trackEndEventCode，污染用于取面单拦截的数据，可能使无关客户的面单被错误限制获取。该入口是 Kafka 消费方法，未提供对应 HTTP 映射。</p>
+        </div>
+        <div class="fix-box">
+          <h4>修复建议</h4>
+          <ul class="list"><li>修改 findLabels 的 orgId 缺失分支：查询结果涉及多个 orgId 时，不得批量调用 recordTrackEnd；应先从可信的轨迹归属信息补全 orgId，再按 trackingNo 和 orgId 精确查询。无法确定归属时，应隔离消息并告警，避免写入其他客户的数据。</li></ul>
+        </div>
+      </div>
+      
+    </div>
+  </div>
+</div></details></div>
+  </div>
+
+  
+
+  
+
+  <div class="dp-footer"><p>本报告由 AI Code Review 生成（data_permission 模式）。权限类 finding 涉及文件：<strong>rps-service/src/main/java/io/speedx/rps/service/kafka/consumer/trk/LabelTrackEndKafkaHandler.java</strong></p><p style="margin-top:4px;">生成时间：2026-12-16 18:19:38 · 项目：rps</p></div>
+
+</div>
+</div>
+    </div>
+  </div>
+  <script>
+    function escHtml(s) {
+      return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function formatSummaryInner(rawBlock) {
+      var lines = rawBlock.split(/\r?\n/);
+      var html = '';
+      var listType = null;
+
+      function closeList() {
+        if (listType) { html += '</' + listType + '>'; listType = null; }
+      }
+
+      function renderInline(text) {
+        var st = text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        st = st.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+        st = st.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+        return st;
+      }
+
+      lines.forEach(function(line) {
+        var trimmed = line.trim();
+        if (!trimmed) { closeList(); return; }
+
+        if (/^#{1,3}\s+/.test(trimmed)) {
+          closeList();
+          var title = trimmed.replace(/^#{1,3}\s+/, '');
+          html += '<p class="summary-section-title">' + renderInline(title) + '</p>';
+          return;
+        }
+
+        if (/^\*\*[^*]+\*\*[：:。]?$/.test(trimmed)) {
+          closeList();
+          var title2 = trimmed.replace(/^\*\*|\*\*[：:。]?$/g, '');
+          html += '<p class="summary-section-title">' + renderInline(title2) + '</p>';
+          return;
+        }
+
+        if (/^[【「『].*[】」』]$/.test(trimmed) ||
+            (trimmed.length <= 30 && /[：:]$/.test(trimmed) && !/^\d/.test(trimmed))) {
+          closeList();
+          var title3 = trimmed.replace(/^[【「『]|[】」』]$/g, '').replace(/[：:]$/, '');
+          html += '<p class="summary-section-title">' + renderInline(title3) + '</p>';
+          return;
+        }
+
+        if (/^[-*]\s+/.test(trimmed)) {
+          if (listType !== 'ul') { closeList(); html += '<ul>'; listType = 'ul'; }
+          var content = trimmed.replace(/^[-*]\s+/, '');
+          html += '<li>' + renderInline(content) + '</li>';
+          return;
+        }
+
+        if (/^[\(（]?\d+[\)）.\、]\s*/.test(trimmed)) {
+          if (listType !== 'ol') { closeList(); html += '<ol>'; listType = 'ol'; }
+          var content2 = trimmed.replace(/^[\(（]?\d+[\)）.\、]\s*/, '');
+          html += '<li>' + renderInline(content2) + '</li>';
+          return;
+        }
+
+        closeList();
+        if (trimmed.length > 280 && /[。！？][\s\u3000]/.test(trimmed)) {
+          var chunks = trimmed.split(/(?<=[。！？])[\s\u3000]+/).filter(function (c) { return c.trim(); });
+          if (chunks.length > 1) {
+            chunks.forEach(function (c) {
+              html += '<p>' + renderInline(c.trim()) + '</p>';
+            });
+            return;
+          }
+        }
+        html += '<p>' + renderInline(trimmed) + '</p>';
+      });
+
+      closeList();
+      return html;
+    }
+
+    function formatSummary() {
+      var el = document.getElementById('summary-text');
+      if (!el) return;
+      if (el.classList.contains('summary-preformatted')) return;
+      var raw = el.textContent || '';
+      raw = raw.replace(/\s+(?=本分片)/g, '\n---SHARD---\n');
+      var shards = raw.split(/\n---SHARD---\n/).map(function(s) { return s.trim(); }).filter(Boolean);
+      if (!shards.length) shards = [raw.trim()].filter(Boolean);
+
+      if (shards.length <= 1) {
+        var inner = formatSummaryInner(shards[0] || '');
+        if (inner) el.innerHTML = inner;
+        return;
+      }
+
+      var htmlShards = [];
+      for (var i = 0; i < shards.length; i++) {
+        var blockHtml = formatSummaryInner(shards[i]);
+        if (blockHtml) htmlShards.push('<div class="summary-shard">' + blockHtml + '</div>');
+      }
+      var head = htmlShards.slice(0, 3).join('');
+      var tail = htmlShards.slice(3).join('');
+      var moreBtn = '';
+      if (tail) {
+        moreBtn = '<button type="button" class="summary-toggle" id="summary-toggle-btn" aria-expanded="false">展开全部分片结论 (' + (htmlShards.length - 3) + ')</button>';
+      }
+      el.innerHTML = '<div class="summary-shards-wrap">' + head +
+        (tail ? '<div class="summary-more" id="summary-more-block" hidden>' + tail + '</div>' : '') +
+        moreBtn + '</div>';
+
+      var btn = document.getElementById('summary-toggle-btn');
+      var more = document.getElementById('summary-more-block');
+      if (btn && more) {
+        btn.addEventListener('click', function() {
+          var ex = btn.getAttribute('aria-expanded') === 'true';
+          more.hidden = ex;
+          btn.setAttribute('aria-expanded', ex ? 'false' : 'true');
+          btn.textContent = ex
+            ? ('展开全部分片结论 (' + (htmlShards.length - 3) + ')')
+            : '收起分片结论';
+        });
+      }
+    }
+
+    function switchReportTab(which) {
+      var panels = ['panel-general', 'panel-dp'];
+      var tabs = ['tab-general', 'tab-dp'];
+      var activePanel = which === 'dp' ? 'panel-dp' : 'panel-general';
+      var activeTab = which === 'dp' ? 'tab-dp' : 'tab-general';
+      panels.forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el) { el.classList.toggle('is-active', id === activePanel); }
+      });
+      tabs.forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el) { el.setAttribute('aria-selected', id === activeTab ? 'true' : 'false'); }
+      });
+    }
+
+    var activeFilter = null;
+
+    function getSearchQuery() {
+      var inp = document.getElementById('findings-search');
+      return inp ? String(inp.value || '').trim().toLowerCase() : '';
+    }
+
+    function applyFindingsFilter() {
+      var hint = document.getElementById('filter-hint');
+      var hintLabel = document.getElementById('filter-hint-label');
+
+      if (activeFilter) {
+        hintLabel.textContent = activeFilter.toUpperCase();
+        hint.style.display = 'block';
+      } else {
+        hint.style.display = 'none';
+      }
+
+      var q = getSearchQuery();
+
+      document.querySelectorAll('.findings-file-group').forEach(function(group) {
+        var visible = 0;
+        group.querySelectorAll('.finding-card').forEach(function(card) {
+          var sev = card.getAttribute('data-severity') || 'info';
+          var sevOk = !activeFilter || sev === activeFilter;
+          var textOk = !q || card.textContent.toLowerCase().indexOf(q) !== -1;
+          var show = sevOk && textOk;
+          card.style.display = show ? '' : 'none';
+          if (show) visible++;
+        });
+        group.style.display = visible === 0 ? 'none' : '';
+        // 任务115续作：finding 现在可能嵌套在 <details class="action-group"> 里，
+        // 该祖先关闭时子元素无论 style.display 如何都不会渲染，命中过滤结果时须一并展开。
+        if (visible > 0) {
+          var actionGroup = group.closest('.action-group');
+          if (actionGroup) actionGroup.open = true;
+        }
+      });
+
+      document.querySelectorAll('.file-block').forEach(function(block) {
+        if (block.classList.contains('findings-file-group')) return;
+        var rows = block.querySelectorAll('tbody tr');
+        if (!rows.length) return;
+        var vis = 0;
+        rows.forEach(function(row) {
+          if (!activeFilter || row.querySelector('.chip.' + activeFilter)) {
+            row.style.display = '';
+            vis++;
+          } else {
+            row.style.display = 'none';
+          }
+        });
+        block.style.display = vis === 0 ? 'none' : '';
+      });
+
+      // 顶部 Critical/Major 计数把「牵连影响」的 RISK/NEEDS_HUMAN 也并了进去
+      // （用户拍板口径），但这些卡片不是 .finding-card，之前点 Critical 只会
+      // 过滤上面两段、对牵连影响毫无反应，数字和实际看到的东西对不上
+      // （build TEST_pus-exchange-api/222 反馈）。按同一套口径把牵连影响的卡
+      // 也纳入过滤：RISK 对应 critical，NEEDS_HUMAN 对应 major；筛 minor/info
+      // 时牵连影响没有对应桶，全部隐藏是符合口径的。
+      var impactLevelMap = { critical: 'RISK', major: 'NEEDS_HUMAN' };
+      document.querySelectorAll('.impact-card[data-impact-level]').forEach(function(card) {
+        var level = card.getAttribute('data-impact-level');
+        var show = !activeFilter || impactLevelMap[activeFilter] === level;
+        card.style.display = show ? '' : 'none';
+        if (show && activeFilter) {
+          var d = card.closest('details');
+          if (d) d.open = true;
+        }
+      });
+    }
+
+    function filterBySeverity(chip) {
+      var filter = chip.dataset.filter;
+      if (activeFilter === filter) {
+        clearFilter();
+        return;
+      }
+      activeFilter = filter;
+      document.querySelectorAll('.filter-chip').forEach(function(c) {
+        if (c.dataset.filter === filter) {
+          c.classList.add('active');
+          c.classList.remove('dimmed');
+        } else {
+          c.classList.remove('active');
+          c.classList.add('dimmed');
+        }
+      });
+      applyFindingsFilter();
+    }
+
+    function clearFilter() {
+      activeFilter = null;
+      document.querySelectorAll('.filter-chip').forEach(function(c) {
+        c.classList.remove('active', 'dimmed');
+      });
+      applyFindingsFilter();
+    }
+
+    function initFindingsToolbar() {
+      var tb = document.getElementById('findings-toolbar');
+      if (!tb) return;
+      var groups = document.querySelectorAll('#panel-general .findings-file-group');
+      tb.style.display = groups.length ? '' : 'none';
+    }
+
+    (function () {
+      var chips = document.querySelectorAll('table .chip');
+      for (var i = 0; i < chips.length; i++) {
+        chips[i].textContent = chips[i].textContent.toUpperCase();
+      }
+
+      formatSummary();
+
+      initFindingsToolbar();
+
+      var ex = document.getElementById('expand-all-files');
+      var cl = document.getElementById('collapse-all-files');
+      if (ex) ex.addEventListener('click', function() {
+        document.querySelectorAll('.findings-file-group').forEach(function(d) { d.open = true; });
+        document.querySelectorAll('.action-group').forEach(function(d) { d.open = true; });
+      });
+      if (cl) cl.addEventListener('click', function() {
+        document.querySelectorAll('.findings-file-group').forEach(function(d) { d.open = false; });
+        document.querySelectorAll('.action-group').forEach(function(d) { d.open = false; });
+      });
+
+      var search = document.getElementById('findings-search');
+      if (search) {
+        search.addEventListener('input', function() { applyFindingsFilter(); });
+      }
+    })();
+
+    // Chart.js initialization
+    function renderCategoryChart(categoryData) {
+      var ctx = document.getElementById('categoryChart');
+      if (!ctx) return;
+      ctx = ctx.getContext('2d');
+      new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: Object.keys(categoryData),
+          datasets: [{
+            label: '问题数量',
+            data: Object.values(categoryData),
+            // 跟报告主色（teal 系）协调的低饱和度调色板，替换 Chart.js 默认的
+            // 高饱和度七彩配色（用户反馈报告"不好看"，实测截图确认默认色彩
+            // 花哨刺眼、跟品牌色不搭）；18 色覆盖 VALID_CATEGORIES 全量枚举，
+            // 保证再多分类同时出现也不会因为数组不够长而退化成无色
+            backgroundColor: [
+              '#0f766e', '#b5651d', '#4a6fa5', '#8e6c96',
+              '#6b8f71', '#b58a3d', '#b56576', '#5c7a89',
+              '#3d8a8a', '#a3703f', '#5f7a9d', '#7a6b9d',
+              '#7fa17f', '#c29b5c', '#9d6b7a', '#6b8a9d',
+              '#8a9d6b', '#9d7a5f'
+            ]
+          }]
+        },
+        options: {
+          responsive: true,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true } }
+        }
+      });
+    }
+
+    // 这个短列表只是一句话摘要，不值得把 markdown 代码块渲染进一个 <li> 里——
+    // 直接去掉标记符本身，露出裸文本即可（跟 _render_markdown_lite 的完整
+    // 渲染不同，这里要的是"别露出字面 ** 和 ``` "，不是"渲染出富文本"）
+    function stripMdLite(text) {
+      return (text || '')
+        .replace(/```[a-zA-Z]*\n?/g, '')
+        .replace(/```/g, '')
+        .replace(/\*\*([^*]+)\*\*/g, '$1')
+        .replace(/`([^`]+)`/g, '$1');
+    }
+
+    function renderTopCriticals(topCriticals) {
+      var list = document.getElementById('top-criticals-list');
+      var box = document.getElementById('top-criticals');
+      if (!list) return;
+      // 一条都没有时整块收起，不留「标题 + 暂无 Critical 问题」空框占首屏
+      if (!topCriticals || !topCriticals.length) {
+        if (box) box.hidden = true;
+        list.innerHTML = '';
+        return;
+      }
+      if (box) box.hidden = false;
+      list.innerHTML = topCriticals.map(function(c) {
+        var desc = stripMdLite(c.description || '');
+        if (desc.length > 120) desc = desc.substring(0, 120) + '…';
+        // source 只有牵连影响条目才带：不标来源的话，读者会把"改动波及到的
+        // 其他调用点"当成"这段代码本身写错了"，两者要采取的动作不一样
+        var tag = c.source
+          ? '<span class="tc-source">' + escHtml(c.source) + '</span>'
+          : '';
+        return '<li>' + tag + '<strong>' + escHtml(c.file + (c.line ? ':' + c.line : '')) +
+               '</strong><span class="tc-desc">' + escHtml(desc) + '</span></li>';
+      }).join('');
+    }
+
+    // Export stubs (implemented in Task 5)
+    function exportJira() { alert('导出为 Jira 功能待实现'); }
+    function exportExcel() { alert('导出为 Excel 功能待实现'); }
+    function exportCsv() { alert('导出为 CSV 功能待实现'); }
+
+    // Inject summary data (Task 5)
+    if (typeof renderCategoryChart === 'function') renderCategoryChart({"\u6743\u9650\u4e0e\u8bbf\u95ee\u63a7\u5236": 1});
+if (typeof renderTopCriticals === 'function') renderTopCriticals([{"file": "rps-api/src/main/java/io/speedx/rps/api/controller/api/LabelApiController.java", "line": "170", "description": "方法 OmsGetLabelCmd.getLabelBase64——在 LabelApiController.getLabelBase64() 中被调用（接口层功能（Controller））；用户通过 LabelApiController.getLabelBase64 获取被新增保留期限校验拦截的面单时，将无法获得此前可返回的面单 Base64 成功响应。", "source": "牵连影响"}, {"file": "rps-api/src/main/java/io/speedx/rps/api/controller/api/LabelApiController.java", "line": "184", "description": "方法 OmsGetLabelCmd.getLabelBase64V2——在 LabelApiController.getLabelBase64V2() 中被调用（接口层功能（Controller））；调用 /get-label-base64/v2 获取原本可读取的标签时，若新增的 labelRetentionValidator.validate 校验不通过，请求将抛出异常而不再返回标签 base64 成功响应。", "source": "牵连影响"}, {"file": "rps-service/src/main/java/io/speedx/rps/service/kafka/consumer/RpsKafkaDispatcher.java", "line": "62", "description": "常量 MAPPER（RpsKafkaJson）——在 RpsKafkaDispatcher.dispatch() 中被引用（未归类）；RpsKafkaDispatcher.dispatch 解析含未知字段的 Kafka 消息时会静默丢弃这些字段，通过 handler.accept 后交给 handler.handle，而不会因未知字段进入 onParseFailure。", "source": "牵连影响"}]);
+
+    // Export dropdown toggle
+    (function() {
+      var btn = document.getElementById('export-btn');
+      var menu = document.getElementById('export-menu');
+      if (!btn || !menu) return;
+      btn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        var shown = menu.style.display === 'block';
+        menu.style.display = shown ? 'none' : 'block';
+      });
+      document.addEventListener('click', function() {
+        menu.style.display = 'none';
+      });
+    })();
+  </script>
+
+<style>
+.fbw-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:14px;padding:10px 12px;
+  border-top:1px dashed #b8c4d6;background:#f3f7fd;border-radius:0 0 8px 8px}
+.fbw-q{font-size:13.5px;font-weight:600;color:#1f3a5f;margin-right:auto}
+.fbw-act{min-height:32px;padding:5px 16px;font-size:14px;font-weight:600;border:0;border-radius:6px;
+  color:#fff;cursor:pointer;transition:transform .08s,box-shadow .12s,filter .12s}
+.fbw-act:hover{filter:brightness(1.08);box-shadow:0 2px 6px rgba(0,0,0,.25);transform:translateY(-1px)}
+.fbw-act:focus-visible{outline:3px solid #ffb300;outline-offset:2px}
+.fbw-act.ok{background:#2e7d32}.fbw-act.no{background:#c62828}.fbw-act.later{background:#607d8b}
+.fbw-bar.done{background:#e8f5e9;border-top-color:#81c784}
+.fbw-bar.done .fbw-q{color:#1b5e20}
+.fbw-edit{min-height:28px;padding:3px 12px;font-size:13px;border:1px solid #2e7d32;color:#2e7d32;
+  background:#fff;border-radius:6px;cursor:pointer}
+.fbw-hint{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 12px;padding:10px 14px;
+  background:#fff8e1;border:1px solid #ffe082;border-left:4px solid #ffb300;border-radius:8px;
+  font-size:14px;color:#5d4037}
+.fbw-hint b{color:#e65100}
+.fbw-next{margin-left:auto;padding:4px 12px;font-size:13px;font-weight:600;border:1px solid #e65100;
+  color:#e65100;background:#fff;border-radius:6px;cursor:pointer}
+.fbw-mask{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;z-index:9999;
+  align-items:center;justify-content:center}
+.fbw-mask.open{display:flex}
+.fbw-box{background:#fff;color:#222;border-radius:8px;padding:18px 20px;width:min(480px,92vw);
+  max-height:90vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.3);font-size:14px}
+.fbw-box h3{margin:0 0 10px;font-size:16px}
+.fbw-box label{display:block;margin:8px 0 3px;font-size:12px;color:#555}
+.fbw-box select,.fbw-box input,.fbw-box textarea{width:100%;box-sizing:border-box;padding:6px 8px;
+  border:1px solid #ccc;border-radius:4px;font-size:13px}
+.fbw-err{color:#c62828;font-size:12px;min-height:16px;margin-top:8px}
+.fbw-row{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+.fbw-row button{padding:6px 14px;border-radius:4px;border:1px solid #1565c0;cursor:pointer;
+  background:#1565c0;color:#fff}
+.fbw-row button.sec{background:#fff;color:#1565c0}
+</style>
+
+<div class="fbw-mask" id="fbw-mask" role="dialog" aria-modal="true">
+ <div class="fbw-box" id="fbw-form">  <!-- 不用表单标签：托管页沙箱没有 allow-forms，表单提交会被浏览器直接拦掉 -->
+  <h3>对这个问题的反馈</h3>
+  <label>结论</label>
+  <select id="fbw-verdict">
+   <option value="confirmed">认可（确实是问题）</option>
+   <option value="rejected">驳回（不是问题）</option>
+   <option value="deferred">暂缓</option>
+  </select>
+  <div id="fbw-sub-wrap"><label>怎么处理</label><select id="fbw-sub"></select>
+   <div id="fbw-commit-wrap"><label>修复提交号（选填）</label><input id="fbw-commit" maxlength="40"></div></div>
+  <div id="fbw-reason-wrap"><label>驳回原因</label><select id="fbw-reason"></select></div>
+  <div id="fbw-ev-wrap"><label id="fbw-ev-label">证据（出处或代码位置）</label>
+   <textarea id="fbw-evidence" rows="2" maxlength="1000"></textarea></div>
+  <label id="fbw-note-label">补充说明</label>
+  <textarea id="fbw-note" rows="2" maxlength="1000"></textarea>
+  <label>你的邮箱（用于记录是谁反馈的）</label>
+  <input id="fbw-email" type="email" maxlength="128" placeholder="name@speedx.io">
+  <div class="fbw-err" id="fbw-err"></div>
+  <div class="fbw-row"><button type="button" class="sec" id="fbw-cancel">取消</button>
+   <button type="button" id="fbw-submit">提交</button></div>
+ </div>
+</div>
+
+<script>
+(function () {
+  var API = "https://spxqa-platform.speedx.io";
+  var m = (location.pathname || '').match(/\/api\/review-reports\/(\d{8}-[A-Za-z0-9_-]{1,40}-[0-9a-f]{8})/);
+  if (!m) return;  // Jenkins 拷贝 / 本地打开：不显示反馈入口
+  var REPORT_ID = m[1];
+  var SUB = { 'this': '本期修', next: '下期修', fixed: '已修复' };
+  var REASON = { design_as_intended: '需求就这样设计', guarded_elsewhere: '别处已有兜底',
+    misread_code: 'AI 看错了代码', cannot_happen: '这种情况不会发生', fixed_elsewhere: '别处已修',
+    other: '其它', ignored: '直接忽略' };
+  var VERDICT_TEXT = { confirmed: '已认可', rejected: '已驳回', deferred: '已暂缓' };
+  var EV_REQ = { design_as_intended: 1, guarded_elsewhere: 1 };
+  var memEmail = '';
+  var cur = null;
+
+  function $(id) { return document.getElementById(id); }
+  function fill(sel, map) {
+    Object.keys(map).forEach(function (k) {
+      var o = document.createElement('option'); o.value = k; o.textContent = map[k]; sel.appendChild(o);
+    });
+  }
+  fill($('fbw-sub'), SUB); fill($('fbw-reason'), REASON);
+
+  function syncForm() {
+    var v = $('fbw-verdict').value, r = $('fbw-reason').value;
+    $('fbw-sub-wrap').style.display = v === 'confirmed' ? '' : 'none';
+    $('fbw-commit-wrap').style.display = v === 'confirmed' && $('fbw-sub').value === 'fixed' ? '' : 'none';
+    $('fbw-reason-wrap').style.display = v === 'rejected' ? '' : 'none';
+    $('fbw-ev-label').textContent = v === 'rejected' && EV_REQ[r] ? '证据（必填：出处或代码位置）' : '证据（出处或代码位置，选填）';
+    $('fbw-note-label').textContent = v === 'rejected' && r === 'other' ? '补充说明（必填）' : '补充说明（选填）';
+  }
+  ['fbw-verdict', 'fbw-sub', 'fbw-reason'].forEach(function (id) { $(id).addEventListener('change', syncForm); });
+
+  function close() { $('fbw-mask').classList.remove('open'); cur = null; }
+  $('fbw-cancel').addEventListener('click', close);
+  $('fbw-mask').addEventListener('click', function (e) { if (e.target === $('fbw-mask')) close(); });
+
+  function open(card, verdict) {
+    cur = card;
+    $('fbw-err').textContent = '';
+    $('fbw-email').value = memEmail;
+    ['fbw-evidence', 'fbw-note', 'fbw-commit'].forEach(function (id) { $(id).value = ''; });  // 每张卡片重新填，不带上上一条的内容
+    $('fbw-verdict').value = verdict || 'confirmed'; $('fbw-sub').selectedIndex = 0; $('fbw-reason').selectedIndex = 0;
+    syncForm();
+    $('fbw-mask').classList.add('open');
+    // 一键表态后把光标直接送到下一个要填的位置
+    var focusId = verdict === 'rejected' ? 'fbw-reason' : (memEmail ? 'fbw-submit' : 'fbw-email');
+    setTimeout(function () { $(focusId).focus(); }, 0);
+  }
+
+  var doneMap = {};
+  var total = 0;
+  var countEl = null;
+
+  function refreshCount() {
+    if (countEl) countEl.textContent = String(Object.keys(doneMap).length);
+  }
+
+  function mkBtn(cls, text, label, onClick) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = cls; b.textContent = text; b.setAttribute('aria-label', label);
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  function renderBar(bar, card, verdict) {
+    while (bar.firstChild) bar.removeChild(bar.firstChild);
+    var q = document.createElement('span'); q.className = 'fbw-q';
+    if (verdict) {
+      bar.classList.add('done');
+      q.textContent = '✓ ' + (VERDICT_TEXT[verdict] || '已反馈') + '，谢谢你的反馈';
+      bar.appendChild(q);
+      bar.appendChild(mkBtn('fbw-edit', '修改', '修改对这个问题的反馈', function () { open(card, verdict); }));
+      return;
+    }
+    bar.classList.remove('done');
+    q.textContent = '这条判断对吗？点一下告诉我们：';
+    bar.appendChild(q);
+    bar.appendChild(mkBtn('fbw-act ok', '👍 认可', '认可：确实是问题', function () { open(card, 'confirmed'); }));
+    bar.appendChild(mkBtn('fbw-act no', '👎 驳回', '驳回：不是问题', function () { open(card, 'rejected'); }));
+    bar.appendChild(mkBtn('fbw-act later', '⏸ 暂缓', '暂缓处理', function () { open(card, 'deferred'); }));
+  }
+
+  function mark(fkey, verdict) {
+    doneMap[fkey] = verdict;
+    refreshCount();
+    document.querySelectorAll('.fbw-bar[data-fkey="' + fkey + '"]').forEach(function (bar) {
+      renderBar(bar, bar.parentNode, verdict);
+    });
+  }
+
+  function buildBody(email) {
+    var v = $('fbw-verdict').value;
+    var body = { report_id: REPORT_ID, fkey: cur.getAttribute('data-fkey'), fid: cur.getAttribute('data-fid') || '',
+      verdict: v, actor: email, evidence: $('fbw-evidence').value.trim(), note: $('fbw-note').value.trim() };
+    if (v === 'confirmed') {
+      body.sub = $('fbw-sub').value;
+      if (body.sub === 'fixed' && $('fbw-commit').value.trim()) body.fix_commit = $('fbw-commit').value.trim();
+    }
+    if (v === 'rejected') body.reason_code = $('fbw-reason').value;
+    return body;
+  }
+
+  $('fbw-submit').addEventListener('click', function () {
+    if (!cur) return;
+    var err = $('fbw-err'); err.textContent = '';
+    var email = $('fbw-email').value.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { err.textContent = '请填写有效邮箱'; return; }
+    var body = buildBody(email);
+    if (body.verdict === 'rejected' && EV_REQ[body.reason_code] && !body.evidence) { err.textContent = '这个驳回原因必须填证据'; return; }
+    if (body.verdict === 'rejected' && body.reason_code === 'other' && !body.note) { err.textContent = '选「其它」必须填补充说明'; return; }
+    var btn = $('fbw-submit'); btn.disabled = true;
+    fetch(API + '/api/cr-feedback', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' },  // 平台按原始 body 解析 JSON；text/plain 属简单请求，躲开跨域预检
+      body: JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        btn.disabled = false;
+        if (!res.ok) { err.textContent = '提交失败：' + (res.j.message || res.j.detail || res.j.error || '未知错误'); return; }
+        memEmail = email;
+        mark(body.fkey, body.verdict);
+        close();
+      })
+      .catch(function (ex) { btn.disabled = false; err.textContent = '网络失败：' + ex.message; });
+  });
+
+  var cards = document.querySelectorAll('.finding-card[data-fkey], .impact-card[data-fkey]');
+  cards.forEach(function (card) {
+    var bar = document.createElement('div');
+    bar.className = 'fbw-bar';
+    bar.setAttribute('data-fkey', card.getAttribute('data-fkey'));
+    renderBar(bar, card, null);
+    card.appendChild(bar);
+  });
+  var seen = {};
+  cards.forEach(function (c) { seen[c.getAttribute('data-fkey')] = 1; });
+  total = Object.keys(seen).length;  // 按不重复的 fkey 计
+  if (total) {
+    var hint = document.createElement('div'); hint.className = 'fbw-hint';
+    var t1 = document.createElement('span');
+    t1.textContent = '请对每条问题点表态（认可 / 驳回 / 暂缓），你的反馈会让评审越来越准。已反馈 ';
+    countEl = document.createElement('b'); countEl.textContent = '0';
+    var folded = 0;
+    cards.forEach(function (c) { var d = c.closest('details'); if (d && !d.open) folded++; });
+    var t2 = document.createElement('span');
+    t2.textContent = ' / ' + total + ' 条' + (folded ? '（其中 ' + folded + ' 条在折叠分组里，点右边按钮会自动展开）' : '');
+    hint.appendChild(t1); hint.appendChild(countEl); hint.appendChild(t2);
+    hint.appendChild(mkBtn('fbw-next', '跳到下一条未反馈 ↓', '滚动到下一条还没反馈的问题', function () {
+      for (var i = 0; i < cards.length; i++) {
+        if (!doneMap[cards[i].getAttribute('data-fkey')]) {
+          // 卡片在默认折叠的分组里时先展开，否则滚到一个看不见的位置
+          var d = cards[i].closest('details');
+          while (d) { d.open = true; d = d.parentElement ? d.parentElement.closest('details') : null; }
+          cards[i].scrollIntoView({ behavior: 'smooth', block: 'center' }); return;
+        }
+      }
+    }));
+    cards[0].parentNode.insertBefore(hint, cards[0]);
+  }
+
+  fetch(API + '/api/cr-feedback?report_id=' + encodeURIComponent(REPORT_ID))
+    .then(function (r) { return r.ok ? r.json() : { items: [] }; })
+    .then(function (j) { (j.items || []).forEach(function (it) { if (it && it.fkey && it.verdict) mark(it.fkey, it.verdict); }); })
+    .catch(function () { /* 回显失败不影响提交 */ });
+})();
+</script>
+</body>
+</html>
